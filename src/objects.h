@@ -36,11 +36,12 @@ typedef enum
     S_ITEMBUY4,       // 22
     S_ITEMBUY5,       // 23
     S_ITEMBUY6,       // 24
-    S_LAST_OBJECT     // 25 LAST OBJECT ( NOT USED )
+    // Port additions. They go after the original types so the type numbers
+    // stored in existing pilot saves keep their meaning.
+    S_MINI_GUN2,      // MINI GUN MK II: 2 damage, two targets per shot
+    S_TURRET2,        // LASER TURRET MK II: faster fire rate
+    S_LAST_OBJECT     // LAST OBJECT ( NOT USED )
 }OBJ_TYPE;
-
-#define LAST_WEAPON ( S_DEATH_RAY )
-#define FIRST_SPECIAL ( S_DUMB_MISSLE )
 
 typedef struct
 {

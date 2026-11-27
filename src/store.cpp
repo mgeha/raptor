@@ -70,8 +70,46 @@ int items[S_LAST_OBJECT] = {
     -1,
     -1,
     -1,
-    0
+    0,
+    -1,                    // S_MINI_GUN2, set by STORE_AddTexts
+    -1                     // S_TURRET2, set by STORE_AddTexts
 };
+
+// Store texts for the MK II weapons, which have no item in the .GLB files.
+// Same layout as ITEM04_TXT / ITEM05_TXT; lines are at most 32 characters.
+static const char mini_gun2_txt[] =
+    "TEXT_IMAGE ICON04_PIC 0 5\r\n"
+    "TEXT_COLOR 80\r\n"
+    "TEXT_POS 52 15\r\n"
+    "MINI-GUN MK II\r\n"
+    "TEXT_COLOR 38\r\n"
+    "TEXT_POS 52 23\r\n"
+    "SELECTABLE\r\n"
+    "TEXT_COLOR 67\r\n"
+    "TEXT_POS 0 36\r\n"
+    "THE TH19-B HEAVY THOR FIRES TWIN\r\n"
+    "45MM. D.P.U. BELTS WITH DOUBLE\r\n"
+    "THE IMPACT FORCE. TWIN AUTO\r\n"
+    "TARGETING SYSTEMS ENGAGE TWO\r\n"
+    "GROUND OR AIR TARGETS AT ONCE.\r\n"
+    "ONLY FOR THE SERIOUS PILOT.\r\n";
+
+static const char turret2_txt[] =
+    "TEXT_IMAGE ICON05_PIC 0 5\r\n"
+    "TEXT_COLOR 80\r\n"
+    "TEXT_POS 52 15\r\n"
+    "LASER TURRET MK II\r\n"
+    "TEXT_COLOR 38\r\n"
+    "TEXT_POS 52 23\r\n"
+    "SELECTABLE\r\n"
+    "TEXT_COLOR 67\r\n"
+    "TEXT_POS 0 36\r\n"
+    "THE OD55-B ODIN II IS A REFINED\r\n"
+    "VERSION OF THE ODIN TURRET. AN\r\n"
+    "IMPROVED COOLING SYSTEM LETS\r\n"
+    "THE LASER RECHARGE FASTER,\r\n"
+    "GIVING A HIGHER RATE OF FIRE\r\n"
+    "AGAINST ALL AIR TARGETS.\r\n";
 
 char storetext[8][20] = {
     "      EXIT",           //0
@@ -89,6 +127,21 @@ char yh_hold[16];
 static int cur_item, mode;
 
 /*-------------------------------------------------------------------------*
+STORE_AddTexts () - Adds the MK II store texts as memory GLB items
+ *-------------------------------------------------------------------------*/
+static void
+STORE_AddTexts(
+    void
+)
+{
+    if (items[S_MINI_GUN2] == -1)
+        items[S_MINI_GUN2] = GLB_AddMemItem("ITEM04B_TXT", mini_gun2_txt, sizeof(mini_gun2_txt) - 1);
+
+    if (items[S_TURRET2] == -1)
+        items[S_TURRET2] = GLB_AddMemItem("ITEM05B_TXT", turret2_txt, sizeof(turret2_txt) - 1);
+}
+
+/*-------------------------------------------------------------------------*
 MakeBuyItems () - Makes items you can Buy
  *-------------------------------------------------------------------------*/
 int 
@@ -101,8 +154,12 @@ MakeBuyItems(
     buy_count = 0;
     memset(b_items, 0, sizeof(b_items));
     
-    for (loop = 0; loop < S_ITEMBUY1; loop++)
+    for (loop = 0; loop < S_LAST_OBJECT; loop++)
     {
+        // Money bonuses ( S_ITEMBUY1-6 ) are pickups, not store items
+        if (OBJS_GetLib(loop)->moneyflag)
+            continue;
+
         if (OBJS_CanBuy(loop))
         {
             b_items[buy_count] = loop;
@@ -246,6 +303,8 @@ STORE_Enter(
     opt = -1;
     oldopt = -1;
     max_items = 0;
+
+    STORE_AddTexts();
     
     PTR_DrawCursor(0);
     KBD_Clear();

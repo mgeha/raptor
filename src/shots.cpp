@@ -25,7 +25,7 @@ char *detpow[4];
 char *laspow[4];
 char *lashit[4];
 
-SHOT_LIB shot_lib[LAST_WEAPON + 1];
+SHOT_LIB shot_lib[S_LAST_OBJECT];
 
 /***************************************************************************
 SHOTS_Clear () * Clears out SHOTS Linklist
@@ -289,6 +289,13 @@ SHOTS_Init(
     slib->hly = LE_LONG(slib->h->height) >> 1;
     slib->ht = S_GRALL;
 
+    // == MINI_GUN MK II ( port addition ) =================
+    // Double damage; SHOTS_PlayerShoot fires a second shot at another target
+    shot_lib[S_MINI_GUN2] = shot_lib[S_MINI_GUN];
+    slib = &shot_lib[S_MINI_GUN2];
+    slib->type = S_MINI_GUN2;
+    slib->hits = 2;
+
     // == LASER TURRET =====================================
     slib = &shot_lib[S_TURRET];
     slib->lumpnum = -1;
@@ -317,6 +324,12 @@ SHOTS_Init(
     // slib->f_78 = slib->f_74->f_c >> 1;
     // slib->f_7c = slib->f_74->f_10 >> 1;
     slib->ht = S_ALL;
+
+    // == LASER TURRET MK II ( port addition ) =============
+    shot_lib[S_TURRET2] = shot_lib[S_TURRET];
+    slib = &shot_lib[S_TURRET2];
+    slib->type = S_TURRET2;
+    slib->shoot_rate = 5;
 
     // == MISSLE_PODS =====================================
     slib = &shot_lib[S_MISSLE_PODS];
@@ -739,6 +752,7 @@ SHOTS_PlayerShoot(
         break;
     
     case S_MINI_GUN:
+    case S_MINI_GUN2:
         enemy = ENEMY_GetRandom();
         if (!enemy)
             SHOTS_Remove(cur);
@@ -759,10 +773,37 @@ SHOTS_PlayerShoot(
             cur->startx = player_cx;
             cur->starty = player_cy;
             InitMobj(&cur->move);
+
+            // MK II: second shot at another random target ( the same one
+            // if it is the only one on screen )
+            SHOTS *cur2 = (type == S_MINI_GUN2) ? SHOTS_Get() : NULL;
+            if (cur2)
+            {
+                enemy = ENEMY_GetRandomOther(enemy);
+                if (!enemy)
+                    SHOTS_Remove(cur2);
+                else
+                {
+                    cur2->curframe = wrand() % lib->numframes;
+                    cur2->lib = &shot_lib[type];
+                    cur2->delayflag = lib->delayflag;
+                    cur2->speed = lib->speed;
+                    cur2->x = player_cx;
+                    cur2->y = player_cy;
+                    cur2->move.x = cur2->x;
+                    cur2->move.y = cur2->y;
+                    cur2->move.x2 = (wrand() % enemy->width) + enemy->x - 1;
+                    cur2->move.y2 = (wrand() % enemy->height) + enemy->hly + enemy->y - 1;
+                    cur2->startx = player_cx;
+                    cur2->starty = player_cy;
+                    InitMobj(&cur2->move);
+                }
+            }
         }
         break;
     
     case S_TURRET:
+    case S_TURRET2:
         enemy = ENEMY_GetRandomAir();
         if (!enemy)
         {
@@ -1010,7 +1051,7 @@ SHOTS_Think(
     int i;
 
     lib = shot_lib;
-    for (i = 0; i <= LAST_WEAPON; i++, lib++)
+    for (i = 0; i < S_LAST_OBJECT; i++, lib++)
     {
         if (lib->cur_shoot > 0)
             lib->cur_shoot--;
@@ -1221,6 +1262,7 @@ SHOTS_Think(
                     continue;
                 
                 case S_TURRET:
+                case S_TURRET2:
                     break;
                 
                 default:

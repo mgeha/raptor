@@ -8,6 +8,7 @@
 #include "fx.h"
 #include "anims.h"
 #include "fileids.h"
+#include "entypes.h"
 
 int obj_cnt;
 OBJ first_objs, last_objs, objs[MAX_OBJS];
@@ -258,6 +259,10 @@ OBJS_Init(
     lib->game1flag = 1;
     lib->shieldflag = 1;
 
+    // == MINI GUN MK II === ( port addition, ~4x the damage of the mini gun )
+    obj_lib[S_MINI_GUN2] = obj_lib[S_MINI_GUN];
+    obj_lib[S_MINI_GUN2].cost = 1000000;
+
     // == LASER TURRET ===
     lib = &obj_lib[S_TURRET];
     lib->item = FILE1ba_BONUS05_PIC;
@@ -274,6 +279,10 @@ OBJS_Init(
     lib->moneyflag = 0;
     lib->game1flag = 0;
     lib->shieldflag = 1;
+
+    // == LASER TURRET MK II === ( port addition, ~1.2x the damage of the turret )
+    obj_lib[S_TURRET2] = obj_lib[S_TURRET];
+    obj_lib[S_TURRET2].cost = 615000;
 
     // == MISSLE PODS ===
     lib = &obj_lib[S_MISSLE_PODS];
@@ -606,6 +615,14 @@ OBJS_DisplayStats(
     {
         item = obj_lib[plr.sweapon].item;
         GFX_PutSprite((char*)GLB_GetItem(item), MAP_RIGHT - 18, MAP_TOP);
+
+        // MK II versions share the original's icon: frame it
+        if (plr.sweapon == S_MINI_GUN2 || plr.sweapon == S_TURRET2)
+        {
+            GFX_PIC *h = (GFX_PIC*)GLB_GetItem(item);
+            GFX_LightBox(UPPER_LEFT, MAP_RIGHT - 19, MAP_TOP - 1,
+                         LE_LONG(h->width) + 2, LE_LONG(h->height) + 2);
+        }
     }
     
     if (p_objs[S_SUPER_SHIELD])
@@ -776,21 +793,30 @@ OBJS_GetNext(
     void
 )
 {
-    int loop, pos, setval;
+    // Order in which special weapons are cycled. Each MK II variant follows
+    // its original, even though its type number comes after all others.
+    static const int order[] = {
+        S_DUMB_MISSLE, S_MINI_GUN, S_MINI_GUN2, S_TURRET, S_TURRET2,
+        S_MISSLE_PODS, S_AIR_MISSLE, S_GRD_MISSLE, S_BOMB, S_ENERGY_GRAB,
+        S_PULSE_CANNON, S_FORWARD_LASER, S_DEATH_RAY
+    };
+    const int num = (int)(sizeof(order) / sizeof(order[0]));
+    int loop, start, pos, setval;
     OBJ *cur;
 
     setval = -1;
     
-    if (plr.sweapon < S_DUMB_MISSLE)
-        pos = S_DUMB_MISSLE;
-    else
-        pos = plr.sweapon + 1;
-    
-    for (loop = FIRST_SPECIAL; loop <= LAST_WEAPON; loop++)
+    // Start after the current weapon, or at the first one if none is selected
+    start = 0;
+    for (loop = 0; loop < num; loop++)
     {
-        if (pos > LAST_WEAPON)
-            pos = FIRST_SPECIAL;
-        
+        if (order[loop] == plr.sweapon)
+            start = loop + 1;
+    }
+    
+    for (loop = 0; loop < num; loop++)
+    {
+        pos = order[(start + loop) % num];
         cur = p_objs[pos];
         
         if (cur && cur->num && cur->lib->specialw)
@@ -798,7 +824,6 @@ OBJS_GetNext(
             setval = pos;
             break;
         }
-        pos++;
     }
     
     plr.sweapon = setval;

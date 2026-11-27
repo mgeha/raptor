@@ -960,12 +960,16 @@ Do_Game(
             OBJS_MakeSpecial(S_DUMB_MISSLE);
             break;
         
+        // The MK II version if the player has it, else the original. Both
+        // owned: the original is still reached by cycling ( button 2 )
         case SC_2:
-            OBJS_MakeSpecial(S_MINI_GUN);
+            if (!OBJS_MakeSpecial(S_MINI_GUN2))
+                OBJS_MakeSpecial(S_MINI_GUN);
             break;
         
         case SC_3:
-            OBJS_MakeSpecial(S_TURRET);
+            if (!OBJS_MakeSpecial(S_TURRET2))
+                OBJS_MakeSpecial(S_TURRET);
             break;
         
         case SC_4:

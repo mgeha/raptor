@@ -86,6 +86,9 @@ static FILEDESC  filedesc[MAX_GLB_FILES];
 
 #define ITF_LOCKED  0x80000000L
 #define ITF_ENCODED 0x40000000L
+#define ITF_MEMORY  0x20000000L     // added by GLB_AddMemItem, never freed
+
+static int mem_file = -1;           // file slot that holds the memory items
 
 typedef enum
 { 
@@ -404,6 +407,7 @@ GLB_InitSystem(
 		strupr(prefix);
 	}
 	memset(filedesc, 0, sizeof(filedesc));
+	mem_file = -1;
 	
 	/*
 	* Next, read in header of each file and allocate cache
@@ -451,15 +455,22 @@ GLB_Load(
 
 	ASSERT(filenum >= 0 && filenum < num_glbs);
 
+	ii = filedesc[filenum].item;
+	ii += itemnum;
+
+	if (ii->flags & ITF_MEMORY)
+	{
+		if (inmem != NULL && inmem != ii->vm_mem.obj)
+			memcpy(inmem, ii->vm_mem.obj, ii->size);
+		return ii->size;
+	}
+
 	handle = filedesc[filenum].handle;
 	
 	if (handle == 0)
 		return 0;
 
 	ASSERT(itemnum < (WORD)filedesc[filenum].items);
-
-	ii = filedesc[filenum].item;
-	ii += itemnum;
 
 	if (inmem != NULL)
 	{
@@ -507,6 +518,9 @@ GLB_FetchItem(
 
 	ii = filedesc[itm.id.filenum].item;
 	ii += itm.id.itemnum;
+
+	if (ii->flags & ITF_MEMORY)
+		return ii->vm_mem.obj;
 
 	if (mode == FI_LOCK)
 		ii->flags |= ITF_LOCKED;
@@ -612,6 +626,9 @@ GLB_UnlockItem(
 
 	ii = filedesc[itm.id.filenum].item;
 	ii += itm.id.itemnum;
+
+	if (ii->flags & ITF_MEMORY)
+		return;
 
 	if (ii->vm_mem.obj != NULL && fVmem)
 	{
@@ -782,6 +799,9 @@ GLB_FreeItem(
 	ii = filedesc[itm.id.filenum].item;
 	ii += itm.id.itemnum;
 	
+	if (ii->flags & ITF_MEMORY)
+		return;
+
 	if (ii->vm_mem.obj != NULL)
 	{
 		ii->flags &= ~ITF_LOCKED;
@@ -813,7 +833,7 @@ GLB_FreeAll(
 		
 		for (itemnum = 0; itemnum < filedesc[filenum].items; itemnum++)
 		{
-			if (ii->vm_mem.obj && (ii->flags & ITF_LOCKED) == 0)
+			if (ii->vm_mem.obj && (ii->flags & (ITF_LOCKED | ITF_MEMORY)) == 0)
 			{
 				if (fVmem)
 					VM_Free(ii->vm_mem.obj);
@@ -825,6 +845,56 @@ GLB_FreeAll(
 			ii++;
 		}
 	}
+}
+
+/***************************************************************************
+ GLB_AddMemItem() - Adds an item that lives in memory, not in a .GLB file
+ ***************************************************************************/
+int                               // RETURN: handle of item ( -1 = failed )
+GLB_AddMemItem(
+	const char* name,             // INPUT : item name ( max 15 chars )
+	const char* data,             // INPUT : item data ( copied )
+	int size                      // INPUT : size of data
+)
+{
+	// SWD_GetLine reads up to MAX_TEXT_LEN bytes ahead and skips control
+	// characters past the end of a text item, so pad with spaces.
+	const int pad = 128;
+	FILEDESC* fd;
+	ITEMINFO* ii;
+	ITEM_H itm;
+	char* obj;
+
+	// All memory items share one extra file slot after the real .GLB files
+	if (mem_file < 0)
+	{
+		if (num_glbs >= MAX_GLB_FILES)
+			return -1;
+		mem_file = num_glbs++;
+	}
+	fd = &filedesc[mem_file];
+
+	obj = (char*)malloc(size + pad);
+	ii = (ITEMINFO*)realloc(fd->item, (fd->items + 1) * sizeof(ITEMINFO));
+	if (obj == NULL || ii == NULL)
+		EXIT_Error("GLB_AddMemItem: out of memory");
+
+	memcpy(obj, data, size);
+	memset(obj + size, ' ', pad);
+
+	fd->item = ii;
+	ii += fd->items;
+	memset(ii, 0, sizeof(ITEMINFO));
+	strncpy(ii->name, name, sizeof(ii->name) - 1);
+	ii->size = size;
+	ii->flags = ITF_MEMORY;
+	ii->vm_mem.obj = obj;
+
+	itm.id.filenum = mem_file;
+	itm.id.itemnum = fd->items;
+	fd->items++;
+
+	return (int)itm.handle;
 }
 
 /***************************************************************************

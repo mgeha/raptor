@@ -495,6 +495,30 @@ SPRITE_SHIP
         return NULL;
     
     pos = wrand() % cur_visable;
+
+    return onscreen[pos];
+}
+
+/***************************************************************************
+ENEMY_GetRandomOther () - Returns a random visible ship other than not_this,
+                          or not_this itself if it is the only one
+ ***************************************************************************/
+SPRITE_SHIP
+*ENEMY_GetRandomOther(
+    SPRITE_SHIP *not_this      // INPUT : ship to avoid
+)
+{
+    int pos;
+
+    if (cur_visable < 2)
+        return ENEMY_GetRandom();
+
+    // Pick among the first cur_visable - 1 slots; if that is the ship to
+    // avoid, take the last slot instead. Uniform over the other ships.
+    pos = wrand() % (cur_visable - 1);
+
+    if (onscreen[pos] == not_this)
+        pos = cur_visable - 1;
     
     return onscreen[pos];
 }

@@ -130,6 +130,7 @@ void ENEMY_LoadLib(void);
 void ENEMY_LoadSprites(void);
 void ENEMY_FreeSprites(void);
 SPRITE_SHIP *ENEMY_GetRandom(void);
+SPRITE_SHIP *ENEMY_GetRandomOther(SPRITE_SHIP *not_this);
 SPRITE_SHIP *ENEMY_GetRandomAir(void);
 SPRITE_SHIP *ENEMY_DamageEnergy(int x, int y, int damage);
 int ENEMY_DamageAll(int x, int y, int damage);
