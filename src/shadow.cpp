@@ -7,6 +7,7 @@
 #include "glbapi.h"
 #include "entypes.h"
 #include "lerp.h"
+#include "gfx_record.h"
 
 char sdtablemem[516];
 char *sdtable;
@@ -177,7 +178,9 @@ void
 SHADOW_GAdd(
     int item,              // INPUT : GLB item
     int x,                 // INPUT : x position
-    int y                  // INPUT : y position
+    int y,                 // INPUT : y position
+    int px,                // INPUT : x position at the previous tick
+    int py                 // INPUT : y position at the previous tick
 )
 {
     SHADOW *cur;
@@ -188,6 +191,8 @@ SHADOW_GAdd(
         cur->item = item;
         cur->x = x - 3;
         cur->y = y + 4;
+        cur->px = px - 3;
+        cur->py = py + 4;
         
         num_gshadows++;
     }
@@ -214,6 +219,16 @@ SHADOW_DisplaySky(
     {
         pic = GLB_GetItem(cur->item);
 
+        if (GFX_IsRecording())
+        {
+            // On the GPU the shadow is drawn in screen coordinates, after
+            // the ground has been shifted
+            GFX_DRAWCMD cmd = { GCMD_SHADOW, pic, LERPF(cur->px, cur->x),
+                                LERPF(cur->py, cur->y), 0.0f, 0.0f, 0, 0 };
+            GFX_Record(&cmd);
+            continue;
+        }
+
         // Compensate the shift, so the shadow stays with its caster and
         // doesn't step back when the next tick's ground replaces this one
         SHADOW_Draw(pic, LERP(cur->px, cur->x),
@@ -236,9 +251,11 @@ SHADOW_DisplayGround(
     if (opt_detail < 1)
         return;
     
+    // Interpolated like the ground enemies casting them
     for (loop = 0, cur = gshads; loop < num_gshadows; loop++, cur++)
     {
         pic = GLB_GetItem(cur->item);
-        GFX_ShadeShape(DARK, (char*)pic, cur->x, cur->y);
+        GFX_ShadeShapeF(DARK, (char*)pic, LERPF(cur->px, cur->x),
+                        LERPF(cur->py, cur->y) + g_ground_dy);
     }
 }

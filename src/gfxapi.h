@@ -109,6 +109,8 @@ void GFX_ScalePic(char *buffin, int x, int y, int new_lx, int new_ly, int see_th
 void GFX_DisplayUpdate(void);
 void GFX_PutImage(char *image, int x, int y, int see_thru);
 void GFX_PutSprite(char *inmem, int x, int y);
+#define GFX_MAXSPRITE 1024     // largest width or height GFX_DecodeSprite takes
+int GFX_DecodeSprite(const char *inmem, uint8_t *pixels, uint8_t *mask);
 void GFX_MarkUpdate(int x, int y, int lx, int ly);
 void GFX_ForceUpdate(int x, int y, int lx, int ly);
 void GFX_SetFrameHook(void (*func)(void (*)(void)));

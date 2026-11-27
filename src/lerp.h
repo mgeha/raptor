@@ -8,6 +8,13 @@
 
 extern float g_lerp;
 
+// Added to the y position of things on the ground ( ground enemies, their
+// shadows, ground anims ) when the ground has moved on further than g_lerp
+// covers: in the present right after a tick the sky shows that tick, while
+// the ground already moves towards the next one. 0 except while recording
+// for the GPU ( RAP_RenderFrame ).
+extern float g_ground_dy;
+
 // Moves larger than this per tick are jumps ( respawn, reuse ), not motion
 #define LERP_MAXSTEP 64
 

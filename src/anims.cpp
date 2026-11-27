@@ -9,6 +9,7 @@
 #include "fileids.h"
 #include "entypes.h"
 #include "lerp.h"
+#include "gfx_record.h"
 
 #define MAX_ANIMLIB 25
 #define MAX_ANIMS   100
@@ -395,18 +396,18 @@ ANIMS_Think(
 }
 
 /*-------------------------------------------------------------------------*
-ANIMS_GetDrawPos () - Position to draw a sky anim at ( interpolated between
+ANIMS_GetDrawPos () - Position to draw an anim at ( interpolated between
                       ticks, see lerp.h ). FALSE for anims that ANIMS_Think
                       hasn't placed yet ( started after the draw ).
  *-------------------------------------------------------------------------*/
 static int
 ANIMS_GetDrawPos(
     ANIMS *cur,            // INPUT : anim
-    int *x,                // OUTPUT: x position
-    int *y                 // OUTPUT: y position
+    float *x,              // OUTPUT: x position
+    float *y               // OUTPUT: y position
 )
 {
-    int cx, cy, ox, oy;
+    float cx, cy, ox, oy;
 
     if (cur->curframe == 0)
         return 0;
@@ -420,13 +421,13 @@ ANIMS_GetDrawPos(
     }
     else if (cur->has_prev)
     {
-        *x = LERP(cur->pdx, cur->dx);
-        *y = LERP(cur->pdy, cur->dy);
+        *x = LERPF(cur->pdx, cur->dx);
+        *y = LERPF(cur->pdy, cur->dy);
     }
     else
     {
-        *x = cur->dx;
-        *y = cur->dy;
+        *x = (float)cur->dx;
+        *y = (float)cur->dy;
     }
 
     return 1;
@@ -442,18 +443,35 @@ ANIMS_DisplayGround(
 {
     ANIMS *cur;
     char *pic;
+    float x, y;
 
     for (cur = first_anims.next; &last_anims != cur; cur = cur->next)
     {
         if (cur->groundflag)
             continue;
         
+        // The tick draw keeps the original positions. Recorded for the GPU
+        // they are interpolated and move with the ground, like the sky
+        // anims ( RAP_RenderFrame )
+        if (GFX_IsRecording())
+        {
+            if (!ANIMS_GetDrawPos(cur, &x, &y))
+                continue;
+
+            y += g_ground_dy;
+        }
+        else
+        {
+            x = (float)cur->dx;
+            y = (float)cur->dy;
+        }
+
         pic = (char*)GLB_GetItem(cur->item);
         
         if (cur->lib->transparent)
-            GFX_ShadeShape(LIGHT, pic, cur->dx, cur->dy);
+            GFX_ShadeShapeF(LIGHT, pic, x, y);
         else
-            GFX_PutSprite(pic, cur->dx, cur->dy);
+            GFX_PutSpriteF(pic, x, y);
     }
 }
 
@@ -467,7 +485,7 @@ ANIMS_DisplaySky(
 {
     ANIMS *cur;
     char *pic;
-    int x, y;
+    float x, y;
 
     for (cur = first_anims.next; &last_anims != cur; cur = cur->next)
     {
@@ -480,10 +498,10 @@ ANIMS_DisplaySky(
         pic = (char*)GLB_GetItem(cur->item);
         
         if (cur->lib->transparent)
-            GFX_ShadeShape(LIGHT, pic, x, y);
+            GFX_ShadeShapeF(LIGHT, pic, x, y);
         
         else
-            GFX_PutSprite(pic, x, y);
+            GFX_PutSpriteF(pic, x, y);
     }
 }
 
@@ -497,7 +515,7 @@ ANIMS_DisplayHigh(
 {
     ANIMS *cur;
     char *pic;
-    int x, y;
+    float x, y;
 
     for (cur = first_anims.next; &last_anims != cur; cur = cur->next)
     {
@@ -510,9 +528,9 @@ ANIMS_DisplayHigh(
         pic = (char*)GLB_GetItem(cur->item);
         
         if (cur->lib->transparent)
-            GFX_ShadeShape(LIGHT, pic, x, y);
+            GFX_ShadeShapeF(LIGHT, pic, x, y);
         else
-            GFX_PutSprite(pic, x, y);
+            GFX_PutSpriteF(pic, x, y);
     }
 }
 

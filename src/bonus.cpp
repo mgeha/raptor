@@ -9,6 +9,7 @@
 #include "fileids.h"
 #include "entypes.h"
 #include "lerp.h"
+#include "gfx_record.h"
 
 BONUS bons[MAX_BONUS];
 BONUS first_bonus, last_bonus;
@@ -265,18 +266,18 @@ BONUS_Display(
 )
 {
     BONUS *cur;
-    int x, y, gx, gy;
+    float x, y, gx, gy;
     
     for (cur = first_bonus.next; &last_bonus != cur; cur = cur->next)
     {
         // Interpolated between ticks ( lerp.h ); the glow keeps its offset
-        x = cur->bx;
-        y = cur->by;
+        x = (float)cur->bx;
+        y = (float)cur->by;
 
         if (cur->has_prev)
         {
-            x = LERP(cur->pbx, cur->bx);
-            y = LERP(cur->pby, cur->by);
+            x = LERPF(cur->pbx, cur->bx);
+            y = LERPF(cur->pby, cur->by);
         }
 
         gx = cur->gx + x - cur->bx;
@@ -284,11 +285,11 @@ BONUS_Display(
 
         if (!cur->dflag)
         {
-            GFX_PutSprite((char*)GLB_GetItem(cur->item), x, y);
-            GFX_ShadeShape(LIGHT, (char*)GLB_GetItem(glow[cur->curglow]), gx, gy);
+            GFX_PutSpriteF((char*)GLB_GetItem(cur->item), x, y);
+            GFX_ShadeShapeF(LIGHT, (char*)GLB_GetItem(glow[cur->curglow]), gx, gy);
         }
         else
-            GFX_PutSprite((char*)GLB_GetItem(FILE10f_N$_PIC), x, y);
+            GFX_PutSpriteF((char*)GLB_GetItem(FILE10f_N$_PIC), x, y);
     }
 }
 

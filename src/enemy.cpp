@@ -19,6 +19,7 @@
 #include "fileids.h"
 #include "entypes.h" 
 #include "lerp.h"
+#include "gfx_record.h"
 
 #define NORM_SHOOT  -1
 #define START_SHOOT   0
@@ -1037,7 +1038,10 @@ void ENEMY_Think(
         {
             if (sprite->groundflag)
             {
-                SHADOW_GAdd(sprite->item, sprite->x, sprite->y);
+                if (sprite->has_prev)
+                    SHADOW_GAdd(sprite->item, sprite->x, sprite->y, sprite->px, sprite->py);
+                else
+                    SHADOW_GAdd(sprite->item, sprite->x, sprite->y, sprite->x, sprite->y);
             }
             else if (sprite->has_prev)
             {
@@ -1211,12 +1215,15 @@ ENEMY_DisplayGround(
 )
 {
     SPRITE_SHIP *spt;
+    float x, y;
     
     for (spt = first_enemy.next; &last_enemy != spt; spt = spt->next)
     {
         if (!spt->groundflag)
             continue;
-        GFX_PutSprite((char*)GLB_GetItem(spt->item), spt->x, spt->y);
+
+        ENEMY_GetDrawPos(spt, &x, &y);
+        GFX_PutSpriteF((char*)GLB_GetItem(spt->item), x, y + g_ground_dy);
     }
 }
 
@@ -1228,7 +1235,8 @@ ENEMY_DisplaySky(
     void
 )
 {
-    int i, x, y;
+    int i;
+    float x, y;
     SPRITE_SHIP *spt;
     
     for (spt = first_enemy.next; &last_enemy != spt; spt = spt->next)
@@ -1238,11 +1246,11 @@ ENEMY_DisplaySky(
         
         ENEMY_GetDrawPos(spt, &x, &y);
 
-        GFX_PutSprite((char*)GLB_GetItem(spt->item), x, y);
+        GFX_PutSpriteF((char*)GLB_GetItem(spt->item), x, y);
         
         for (i = 0; i < LE_LONG(spt->lib->numengs); i++)
         {
-            FLAME_Up(x + LE_SHORT(spt->lib->engx[i]), y + LE_SHORT(spt->lib->engy[i]), LE_SHORT(spt->lib->englx[i]), spt->eframe);
+            FLAME_UpF(x + LE_SHORT(spt->lib->engx[i]), y + LE_SHORT(spt->lib->engy[i]), LE_SHORT(spt->lib->englx[i]), spt->eframe);
         }
     }
 }
@@ -1254,19 +1262,19 @@ ENEMY_GetDrawPos () - Position to draw an enemy at ( interpolated between
 void
 ENEMY_GetDrawPos(
     SPRITE_SHIP *spt,      // INPUT : enemy
-    int *x,                // OUTPUT: x position
-    int *y                 // OUTPUT: y position
+    float *x,              // OUTPUT: x position
+    float *y               // OUTPUT: y position
 )
 {
     if (spt->has_prev)
     {
-        *x = LERP(spt->px, spt->x);
-        *y = LERP(spt->py, spt->y);
+        *x = LERPF(spt->px, spt->x);
+        *y = LERPF(spt->py, spt->y);
     }
     else
     {
-        *x = spt->x;
-        *y = spt->y;
+        *x = (float)spt->x;
+        *y = (float)spt->y;
     }
 }
 

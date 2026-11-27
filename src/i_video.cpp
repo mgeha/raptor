@@ -18,6 +18,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <cstring>
 #include <climits>
 #include "SDL.h"
@@ -33,6 +34,8 @@
 #include "common.h"
 #include "i_video.h"
 #include "video_layers.h"
+#include "i_sprites.h"
+#include "gfx_record.h"
 #include "m_misc.h"
 #include "ptrapi.h"
 #include "input.h"
@@ -108,6 +111,18 @@ static SDL_Rect ground_rect = {
     SCREENWIDTH,
     GROUNDHEIGHT
 };
+
+// GPU sprites ( I_SetScene ): the ground layer holds only the tiles, the
+// recorded draw commands ( gfx_record.h ) are drawn over it at sub-pixel
+// positions, then the HUD overlay. All of it goes into texture_upscaled,
+// which shows each game pixel as scene_wscale x scene_hscale pixels.
+
+int smooth_sprites;
+
+static bool sprites_ok = false;      // the renderer can draw them
+static bool scene_active = false;    // I_SetScene is in effect
+static uint8_t scene_overlay[SCREENWIDTH * SCREENHEIGHT];
+static int scene_wscale = 1, scene_hscale = 1;
 
 static uint8_t ground_coverage[SCREENWIDTH * SCREENHEIGHT];
 static bool ground_active = false;
@@ -262,6 +277,7 @@ void VIDEO_LoadPrefs(void)
     txt_fullscreen = INI_GetPreferenceLong("Video", "txt_fullscreen", 0);
     vsync = INI_GetPreferenceLong("Video", "vsync", 0);
     smooth_scroll = INI_GetPreferenceLong("Video", "smooth_scroll", 1);
+    smooth_sprites = INI_GetPreferenceLong("Video", "smooth_sprites", 1);
 }
 
 static bool MouseShouldBeGrabbed()
@@ -337,6 +353,9 @@ void I_ShutdownGraphics(void)
     if (initialized)
     {
         SetShowCursor(true);
+
+        ISPR_Shutdown();
+        sprites_ok = false;
 
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
 
@@ -928,6 +947,8 @@ static void CreateUpscaledTexture(bool force)
 
     h_upscale_old = h_upscale;
     w_upscale_old = w_upscale;
+    scene_wscale = w_upscale;
+    scene_hscale = h_upscale;
 
     // Set the scaling quality for rendering the upscaled texture to "linear",
     // which looks much softer and smoother than "nearest" but does a better
@@ -1055,6 +1076,114 @@ static void DrawLayers(void)
 }
 
 //
+// DrawScene - renders the tiles shifted down by ground_shift pixels, the
+// recorded draw commands and the HUD overlay into texture_upscaled, and
+// that to the screen ( see I_SetScene )
+//
+static bool DrawScene(void)
+{
+    const GFX_DRAWCMD *cmds;
+    const uint8_t *scr, *gnd;
+    uint32_t *sky;
+    int y, count;
+    SDL_Rect dst;
+    Uint8 r, g, b, a;
+    bool ok;
+
+    if (SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a) != 0)
+        return false;
+
+    // Tiles: paletted buffer -> 32-bit buffer -> texture
+
+    if (SDL_LowerBlit(groundsurface, &ground_rect, argbground, &ground_rect) != 0
+        || SDL_UpdateTexture(texture_ground, NULL, argbground->pixels, argbground->pitch) != 0)
+        return false;
+
+    // HUD overlay: opaque where the HUD drew and beside the map, the rest
+    // transparent ( it still shows the ground there )
+
+    for (y = 0; y < SCREENHEIGHT; y++)
+    {
+        scr = scene_overlay + y * SCREENWIDTH;
+        gnd = (const uint8_t *)groundsurface->pixels + (y + 1) * groundsurface->pitch;
+        sky = (uint32_t *)((uint8_t *)skysurface->pixels + y * skysurface->pitch);
+
+        I_BuildLayerRow(scr, gnd, NULL, ground_coverage + y * SCREENWIDTH,
+                        palette, sky, NULL, ground_x0, ground_x1);
+    }
+
+    if (SDL_UpdateTexture(texture_sky, NULL, skysurface->pixels, skysurface->pitch) != 0)
+        return false;
+
+    // Compose at the upscaled size with "nearest" scaling. Row 0 of the
+    // ground texture is the line above the screen; it covers the whole
+    // target at any shift.
+
+    if (SDL_SetRenderTarget(renderer, texture_upscaled) != 0)
+        return false;
+
+    dst.x = 0;
+    dst.y = (int)lroundf((ground_shift - 1.0f) * scene_hscale);
+    dst.w = SCREENWIDTH * scene_wscale;
+    dst.h = GROUNDHEIGHT * scene_hscale;
+    ok = SDL_SetTextureBlendMode(texture_ground, SDL_BLENDMODE_NONE) == 0
+      && SDL_RenderCopy(renderer, texture_ground, NULL, &dst) == 0;
+
+    cmds = GFX_GetRecord(&count);
+    ok = ok && ISPR_Draw(cmds, count, palette, scene_wscale, scene_hscale)
+            && SDL_SetTextureBlendMode(texture_sky, SDL_BLENDMODE_BLEND) == 0
+            && SDL_RenderCopy(renderer, texture_sky, NULL, NULL) == 0;
+    ok = SDL_SetTextureBlendMode(texture_sky, SDL_BLENDMODE_NONE) == 0 && ok;
+
+    // To the screen with linear scaling, like the single-layer path
+
+    ok = SDL_SetRenderTarget(renderer, NULL) == 0 && ok;
+    ok = SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) == 0 && ok;
+    ok = SDL_SetRenderDrawColor(renderer, r, g, b, a) == 0 && ok;
+    return ok && SDL_RenderClear(renderer) == 0
+              && SDL_RenderCopy(renderer, texture_upscaled, NULL, NULL) == 0;
+}
+
+//
+// I_SetScene - Like I_SetGroundLayer, with GPU sprites ( I_SpritesAvailable ):
+// ground holds only the tiles. The draw commands recorded last
+// ( gfx_record.h ) are drawn over it, then overlay ( SCREENWIDTH x
+// SCREENHEIGHT, paletted ) where coverage is set or outside columns
+// x0..x1-1. Overlay pixels equal to the ground count as uncovered.
+//
+void I_SetScene(const uint8_t *ground, const uint8_t *overlay,
+                const uint8_t *coverage, int x0, int x1, int scroll)
+{
+    // Without the sprites the tiles alone must not be shown: present the
+    // screen as a single layer then
+    if (overlay == NULL || !I_SpritesAvailable())
+    {
+        I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
+        return;
+    }
+
+    I_SetGroundLayer(ground, NULL, coverage, x0, x1, scroll);
+
+    if (!ground_active)
+    {
+        return;
+    }
+
+    memcpy(scene_overlay, overlay, sizeof(scene_overlay));
+    scene_active = true;
+}
+
+//
+// I_SpritesAvailable - True if smooth scrolling can draw the sprites on
+// the GPU ( I_SetScene )
+//
+bool I_SpritesAvailable(void)
+{
+    return smooth_sprites && sprites_ok && I_LayersAvailable()
+        && texture_upscaled != NULL && skysurface != NULL;
+}
+
+//
 // I_SetGroundLayer - Switches to layered presentation for smooth scrolling.
 // ground is a SCREENWIDTH x ( SCREENHEIGHT + 1 ) paletted buffer whose row 0
 // is the line just above the screen. In columns x0..x1-1 every screen pixel
@@ -1072,6 +1201,7 @@ void I_SetGroundLayer(const uint8_t *ground, const uint8_t *light,
     int y;
 
     ground_shift = 0.0f;
+    scene_active = false;
 
     if (ground == NULL || coverage == NULL || !smooth_scroll || groundsurface == NULL)
     {
@@ -1153,6 +1283,7 @@ bool I_PresentDue(void)
 //
 void I_FinishUpdate (void)
 {
+    bool scene_drawn = false;
 
     if (!initialized)
         return;
@@ -1232,11 +1363,22 @@ void I_FinishUpdate (void)
         }
     }
 
-    if (ground_active && smooth_scroll)
+    if (ground_active && smooth_scroll && scene_active && I_SpritesAvailable())
+    {
+        scene_drawn = DrawScene();
+        if (!scene_drawn)
+        {
+            printf("DrawScene: falling back to CPU rendering: %s\n", SDL_GetError());
+            sprites_ok = false;
+            ISPR_Shutdown();
+            I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
+        }
+    }
+    if (!scene_drawn && ground_active && smooth_scroll && !scene_active)
     {
         DrawLayers();
     }
-    else
+    else if (!scene_drawn)
     {
         // Blit from the paletted 8-bit screen buffer to the intermediate
         // 32-bit RGBA buffer that we can load into the texture.
@@ -1301,6 +1443,7 @@ void I_SetPalette (uint8_t *doompalette, int start /* = 0 */)
     }
 
     palette_to_set = true;
+    ISPR_PaletteChanged(start);
 }
 
 void I_GetPalette(uint8_t* pal)
@@ -1731,6 +1874,7 @@ static void SetVideoMode(void)
 
     if (renderer != NULL)
     {
+        ISPR_Shutdown();
         SDL_DestroyRenderer(renderer);
         // all associated textures get destroyed
         texture = NULL;
@@ -1767,6 +1911,8 @@ static void SetVideoMode(void)
         EXIT_Error("Error creating renderer for screen window: %s",
                 SDL_GetError());
     }
+
+    sprites_ok = ISPR_Init(renderer);
 
     // Pacing of the extra presents between ticks ( I_PresentDue )
     {

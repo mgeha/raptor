@@ -12,6 +12,7 @@
 #include "fileids.h"
 #include "entypes.h"
 #include "lerp.h"
+#include "gfx_record.h"
 
 SHOTS shots[MAX_SHOTS];
 
@@ -1305,7 +1306,7 @@ SHOTS_Display(
     void
 )
 {
-    int loop, x, y, sx, sy, cx, cy, ox, oy;
+    float x, y, fy, sx, sy, cx, cy, ox, oy;
     SHOTS *shot;
     GFX_PIC *h;
 
@@ -1323,16 +1324,16 @@ SHOTS_Display(
         
         case S_SHOOT:
             if (shot->has_prev)
-                GFX_PutSprite(shot->pic, LERP(shot->px, shot->x), LERP(shot->py, shot->y));
+                GFX_PutSpriteF(shot->pic, LERPF(shot->px, shot->x), LERPF(shot->py, shot->y));
             else
-                GFX_PutSprite(shot->pic, shot->x, shot->y);
+                GFX_PutSpriteF(shot->pic, (float)shot->x, (float)shot->y);
             break;
         
         // Removed at the start of the next tick ( SHOTS_RemoveLines )
         case S_LINE:
-            GFX_Line(cx + 1, cy, shot->move.x, shot->move.y, 69);
-            GFX_Line(cx - 1, cy, shot->move.x, shot->move.y, 69);
-            GFX_Line(cx, cy, shot->move.x, shot->move.y, 64);
+            GFX_LineF(cx + 1, cy, (float)shot->move.x, (float)shot->move.y, 69);
+            GFX_LineF(cx - 1, cy, (float)shot->move.x, (float)shot->move.y, 69);
+            GFX_LineF(cx, cy, (float)shot->move.x, (float)shot->move.y, 64);
             break;
         
         // Beams follow the player
@@ -1340,23 +1341,23 @@ SHOTS_Display(
             sx = shot->x + ox;
             sy = shot->y + oy;
 
-            for (loop = shot->move.y2; loop < sy; loop += 3)
+            for (fy = (float)shot->move.y2; fy < sy; fy += 3)
             {
-                GFX_PutSprite(shot->pic, sx, loop);
+                GFX_PutSpriteF(shot->pic, sx, fy);
             }
             
             if (shot->lib->type == S_DEATH_RAY)
-                GFX_PutSprite(detpow[shot->cnt], sx - 4, sy);
+                GFX_PutSpriteF(detpow[shot->cnt], sx - 4, sy);
             else
-                GFX_PutSprite(laspow[shot->cnt], sx, sy);
+                GFX_PutSpriteF(laspow[shot->cnt], sx, sy);
             
             h = (GFX_PIC*)lashit[shot->cnt];
             
             x = sx - (LE_LONG(h->width) >> 2);
-            y = shot->move.y2 - 8;
+            y = (float)(shot->move.y2 - 8);
             
             if (y > 0)
-                GFX_PutSprite((char*)h, x, y);
+                GFX_PutSpriteF((char*)h, x, y);
             break;
         }
     }

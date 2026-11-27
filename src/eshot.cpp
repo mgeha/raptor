@@ -14,6 +14,7 @@
 #include "fileids.h"
 #include "entypes.h"
 #include "lerp.h"
+#include "gfx_record.h"
 
 #define MAX_ESHOT 80
 
@@ -513,7 +514,7 @@ ESHOT_Display(
 )
 {
     ESHOT *shot;
-    int loop, x, y, y2, ex, ey, cx, cy, ox, oy;
+    float fy, x, y, y2, ex, ey, cx, cy, ox, oy;
     GFX_PIC *h;
 
     // Offset of the player from its position at this tick ( interpolated
@@ -526,9 +527,9 @@ ESHOT_Display(
         {
             // The laser hangs from its enemy; when it hits the player its
             // end follows the player
-            x = shot->x;
-            y = shot->y;
-            y2 = shot->move.y2;
+            x = (float)shot->x;
+            y = (float)shot->y;
+            y2 = (float)shot->move.y2;
             
             if (shot->en && shot->en->lib)
             {
@@ -537,13 +538,13 @@ ESHOT_Display(
                 y += ey - shot->en->y;
             }
 
-            if (y2 != 200)
+            if (shot->move.y2 != 200)
                 y2 += oy;
 
-            for (loop = y; loop < y2; loop += 3)
-                GFX_PutSprite(shot->pic, x, loop);
+            for (fy = y; fy < y2; fy += 3)
+                GFX_PutSpriteF(shot->pic, x, fy);
 
-            GFX_PutSprite(elaspow[shot->curframe - 1], x, y);
+            GFX_PutSpriteF(elaspow[shot->curframe - 1], x, y);
             
             h = (GFX_PIC*)lashit[shot->curframe - 1];
             
@@ -551,13 +552,13 @@ ESHOT_Display(
             
             if (y > 0 && y < 200)
             {
-                GFX_PutSprite((char*)h, x - (LE_LONG(h->width) >> 2), y);
+                GFX_PutSpriteF((char*)h, x - (LE_LONG(h->width) >> 2), y);
             }
         }
         else if (shot->has_prev)
-            GFX_PutSprite(shot->pic, LERP(shot->px, shot->x), LERP(shot->py, shot->y));
+            GFX_PutSpriteF(shot->pic, LERPF(shot->px, shot->x), LERPF(shot->py, shot->y));
         else
-            GFX_PutSprite(shot->pic, shot->x, shot->y);
+            GFX_PutSpriteF(shot->pic, (float)shot->x, (float)shot->y);
     }
 }
 

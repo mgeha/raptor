@@ -46,8 +46,11 @@ void I_FinishUpdate (void);
 void I_SetGroundLayer(const uint8_t *ground, const uint8_t *light,
                       const uint8_t *coverage,
                       int x0, int x1, int scroll);
+void I_SetScene(const uint8_t *ground, const uint8_t *overlay,
+                const uint8_t *coverage, int x0, int x1, int scroll);
 void I_SetGroundShift(float alpha);
 bool I_LayersAvailable(void);
+bool I_SpritesAvailable(void);
 bool I_LayersActive(void);
 bool I_PresentDue(void);
 void I_GetEvent(void);

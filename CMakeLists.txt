@@ -58,6 +58,8 @@ add_subdirectory(./include/textscreen/include)
 
 set(SOURCE_FILES
     src/video_layers.cpp                     src/video_layers.h
+    src/gfx_record.cpp                       src/gfx_record.h
+    src/i_sprites.cpp                        src/i_sprites.h
     src/tile.cpp                             src/tile.h
     src/gssapi.cpp                           src/gssapi.h
     src/objects.cpp                          src/objects.h

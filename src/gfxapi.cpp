@@ -1522,6 +1522,65 @@ GFX_PutSprite(
 }
 
 /***************************************************************************
+   GFX_DecodeSprite () - Rasterises a sprite into width x height palette
+                         indices and coverage ( 1 = drawn ). A sprite pixel
+                         is drawn where a segment covers it, whatever its
+                         index, as in GFX_PutSprite. Returns the size of
+                         the sprite data, header included, or 0 if a
+                         segment lies outside the sprite.
+ ***************************************************************************/
+int
+GFX_DecodeSprite(
+    const char *inmem,     // INPUT : sprite ( GFX_PIC + segments )
+    uint8_t *pixels,       // OUTPUT: width * height indices, or NULL
+    uint8_t *mask          // OUTPUT: width * height coverage, or NULL
+)
+{
+    const GFX_PIC *h = (const GFX_PIC*)inmem;
+    const GFX_SPRITE *ah;
+    const char *pos;
+    int width = LE_LONG(h->width);
+    int height = LE_LONG(h->height);
+    int x, y, length;
+
+    // Sprites are at most screen sized; the cap keeps width * height and
+    // the texture sizes derived from it far from overflowing
+    if (width <= 0 || height <= 0 || width > GFX_MAXSPRITE || height > GFX_MAXSPRITE)
+        return 0;
+
+    if (pixels)
+        memset(pixels, 0, width * height);
+    if (mask)
+        memset(mask, 0, width * height);
+
+    pos = inmem + sizeof(GFX_PIC);
+    ah = (const GFX_SPRITE*)pos;
+
+    while (LE_LONG(ah->offset) != -1)
+    {
+        pos += sizeof(GFX_SPRITE);
+
+        x = LE_LONG(ah->x);
+        y = LE_LONG(ah->y);
+        length = LE_LONG(ah->length);
+
+        if (x < 0 || y < 0 || length < 0 || x > width || y >= height
+            || length > width - x)
+            return 0;
+
+        if (pixels)
+            memcpy(pixels + y * width + x, pos, length);
+        if (mask)
+            memset(mask + y * width + x, 1, length);
+
+        pos += length;
+        ah = (const GFX_SPRITE*)pos;
+    }
+
+    return (int)(pos + sizeof(GFX_SPRITE) - inmem);
+}
+
+/***************************************************************************
    GFX_OverlayImage() - places image in displaybuffer and performs cliping
  ***************************************************************************/
 void 

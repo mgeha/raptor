@@ -34,6 +34,7 @@
 #include "fileids.h"
 #include "entypes.h"
 #include "lerp.h"
+#include "gfx_record.h"
 
 #ifdef BUILD_WITH_SETUP
 #include "setup/se_main.h"
@@ -830,7 +831,7 @@ RAP_PaletteStuff(
 }
 
 /*==========================================================================
-  Smooth scrolling ( see CLAUDE.md, "Timing and wait loops" )
+  Smooth scrolling
 
   Each tick draws one complete frame into displaybuffer as the original
   did. With smooth scrolling the screen is instead rebuilt for every
@@ -842,9 +843,15 @@ RAP_PaletteStuff(
     previous and at this tick ( g_lerp, lerp.h )
   Between two presents of tick N the logic of tick N+1 has already run, so
   the presents in between move from state N to state N+1.
+
+  With GPU sprites ( I_SpritesAvailable ) the ground layer holds only the
+  tiles. Everything that moves, on the ground and in the sky, is recorded
+  as commands with float positions ( gfx_record.h ) and drawn by the video
+  code at sub-pixel positions; only the HUD is still drawn here.
  ==========================================================================*/
 
 float g_lerp = 1.0f;
+float g_ground_dy = 0.0f;
 
 // Ground pass of the tick being drawn, and of the tick on screen. Row 0 is
 // the line above the screen, rows 1..200 the screen.
@@ -853,6 +860,8 @@ static uint8_t *ground_next = ground_buf[0];
 static uint8_t *ground_shown = ground_buf[1];
 static int ground_scroll;          // next tick draws the ground 1 px lower
 static int scroll_shown;           // the same for ground_shown
+static int tiles_next;             // ground_next holds only the tiles
+static int tiles_shown;            // the same for ground_shown
 
 // Work buffers of RAP_RenderFrame; all drawing is clipped to the screen.
 static uint8_t ground_work[SCREENWIDTH * (SCREENHEIGHT + 1)];
@@ -904,28 +913,28 @@ RAP_GetPlayerDrawCenter () - Player center to draw at ( interpolated between
  ***************************************************************************/
 void
 RAP_GetPlayerDrawCenter(
-    int *cx,               // OUTPUT: center x
-    int *cy,               // OUTPUT: center y
-    int *ox,               // OUTPUT: offset x
-    int *oy                // OUTPUT: offset y
+    float *cx,             // OUTPUT: center x
+    float *cy,             // OUTPUT: center y
+    float *ox,             // OUTPUT: offset x
+    float *oy              // OUTPUT: offset y
 )
 {
     if (!plr_valid)
     {
-        *cx = player_cx;
-        *cy = player_cy;
-        *ox = 0;
-        *oy = 0;
+        *cx = (float)player_cx;
+        *cy = (float)player_cy;
+        *ox = 0.0f;
+        *oy = 0.0f;
         return;
     }
 
-    *cx = plr_draw.cx;
-    *cy = plr_draw.cy;
+    *cx = (float)plr_draw.cx;
+    *cy = (float)plr_draw.cy;
 
     if (plr_has_prev)
     {
-        *cx = LERP(plr_prev.cx, plr_draw.cx);
-        *cy = LERP(plr_prev.cy, plr_draw.cy);
+        *cx = LERPF(plr_prev.cx, plr_draw.cx);
+        *cy = LERPF(plr_prev.cy, plr_draw.cy);
     }
 
     *ox = *cx - plr_draw.cx;
@@ -940,7 +949,8 @@ RAP_DrawPlayer(
     void
 )
 {
-    int x, y, cx, cy, ox, oy, pic;
+    float x, y, cx, cy, ox, oy;
+    int pic;
 
     if (!plr_valid || !plr_draw.draw)
         return;
@@ -950,9 +960,25 @@ RAP_DrawPlayer(
     y = plr_draw.y + oy;
     pic = plr_draw.pic;
 
-    FLAME_Down(cx - o_engine[pic] - 3, cy + 15, 4, gl_cnt % 2);
-    FLAME_Down(cx + o_engine[pic] - 2, cy + 15, 4, gl_cnt % 2);
-    GFX_PutSprite((char*)GLB_GetItem(curship[pic + plr_draw.flash]), x, y);
+    FLAME_DownF(cx - o_engine[pic] - 3, cy + 15, 4, gl_cnt % 2);
+    FLAME_DownF(cx + o_engine[pic] - 2, cy + 15, 4, gl_cnt % 2);
+    GFX_PutSpriteF((char*)GLB_GetItem(curship[pic + plr_draw.flash]), x, y);
+}
+
+/*-------------------------------------------------------------------------*
+RAP_DrawGround () - Draws what moves on the ground, and the air shadows.
+                    Only recorded for the GPU ( RAP_RenderFrame ); the tick
+                    draw calls these itself, around the ground snapshot.
+ *-------------------------------------------------------------------------*/
+static void
+RAP_DrawGround(
+    void
+)
+{
+    SHADOW_DisplayGround();
+    ENEMY_DisplayGround();
+    ANIMS_DisplayGround();
+    SHADOW_DisplaySky();
 }
 
 /*-------------------------------------------------------------------------*
@@ -989,13 +1015,88 @@ RAP_SavePositions(
 }
 
 /*-------------------------------------------------------------------------*
+RAP_KeepGround () - Keeps the ground drawn so far for smooth scrolling
+ *-------------------------------------------------------------------------*/
+static void
+RAP_KeepGround(
+    int tiles              // INPUT : TRUE = only the tiles are drawn yet
+)
+{
+    // scroll_flag now tells whether the next tick draws the ground one
+    // pixel lower
+    TILE_GetLineAbove((char*)ground_next);
+    memcpy(ground_next + SCREENWIDTH, displaybuffer, SCREENWIDTH * SCREENHEIGHT);
+    ground_scroll = scroll_flag;
+    tiles_next = tiles;
+}
+
+/*-------------------------------------------------------------------------*
+RAP_RenderSprites () - RAP_RenderFrame with GPU sprites: the ground layer
+                       is the tiles, everything that moves is recorded
+ *-------------------------------------------------------------------------*/
+static void
+RAP_RenderSprites(
+    void
+)
+{
+    char *real;
+    int loop;
+
+    real = displaybuffer;
+
+    memcpy(ground_work, ground_shown, sizeof(ground_work));
+
+    // Anything drawn with the integer functions while recording lands in a
+    // scratch buffer that is overwritten below
+    displaybuffer = (char*)sky_work;
+    GFX_BeginRecord();
+    RAP_DrawGround();
+    RAP_DrawSky();
+    GFX_EndRecord();
+
+    // HUD over the ground, so its shading sees the ground. The columns
+    // beside the map ( shield bars ) are opaque and come from the screen.
+    memcpy(sky_work, ground_work + SCREENWIDTH, SCREENWIDTH * SCREENHEIGHT);
+
+    for (loop = 0; loop < SCREENHEIGHT; loop++)
+    {
+        memcpy(sky_work + loop * SCREENWIDTH,
+               displayscreen + loop * SCREENWIDTH, MAP_LEFT);
+        memcpy(sky_work + loop * SCREENWIDTH + MAP_RIGHT,
+               displayscreen + loop * SCREENWIDTH + MAP_RIGHT,
+               SCREENWIDTH - MAP_RIGHT);
+    }
+
+    displaybuffer = (char*)sky_work;
+    memset(sky_coverage, 0, sizeof(sky_coverage));
+    GFX_SetCoverageTarget(sky_coverage, displaybuffer, true);
+    RAP_DrawStats();
+    GFX_SetCoverageTarget(NULL, NULL);
+
+    displaybuffer = real;
+
+    I_SetScene(ground_work, sky_work, sky_coverage,
+               MAP_LEFT, MAP_RIGHT, scroll_shown);
+
+    // The screen keeps the tick's frame with its sprites, for when the
+    // layers are switched off ( dialogs )
+    for (loop = 0; loop < SCREENHEIGHT; loop++)
+    {
+        memcpy(displayscreen + loop * SCREENWIDTH + MAP_LEFT,
+               displaybuffer + loop * SCREENWIDTH + MAP_LEFT, MAP_RIGHT - MAP_LEFT);
+    }
+}
+
+/*-------------------------------------------------------------------------*
 RAP_RenderFrame () - Builds and presents the screen for smooth scrolling
  *-------------------------------------------------------------------------*/
 static void
 RAP_RenderFrame(
     float sky_alpha,       // INPUT : 0..1 from the previous tick to this one
-    float ground_alpha     // INPUT : 0..1 how far the shown ground has moved
+    float ground_alpha,    // INPUT : 0..1 how far the shown ground has moved
                            //         towards the next tick
+    int ground_ahead       // INPUT : TRUE = the sky shows the tick of the
+                           //         shown ground, which moves on already
 )
 {
     char *real;
@@ -1006,12 +1107,36 @@ RAP_RenderFrame(
     if (ground_alpha > 1.0f)
         ground_alpha = 1.0f;
 
-    real = displaybuffer;
     g_lerp = sky_alpha;
+
+    if (tiles_shown && I_SpritesAvailable())
+    {
+        // Things on the ground move with it
+        g_ground_dy = (ground_ahead && scroll_shown) ? ground_alpha : 0.0f;
+        RAP_RenderSprites();
+        g_ground_dy = 0.0f;
+        g_lerp = 1.0f;
+
+        I_SetGroundShift(ground_alpha);
+        I_FinishUpdate();
+        return;
+    }
+
+    real = displaybuffer;
 
     // Ground layer: ground pass plus the air shadows
     memcpy(ground_work, ground_shown, sizeof(ground_work));
     displaybuffer = (char*)ground_work + SCREENWIDTH;
+
+    // The ground snapshot has only the tiles ( GPU sprites were switched
+    // off since ): draw the ground objects too
+    if (tiles_shown)
+    {
+        SHADOW_DisplayGround();
+        ENEMY_DisplayGround();
+        ANIMS_DisplayGround();
+    }
+
     SHADOW_DisplaySky(scroll_shown ? ground_alpha : 0.0f);
 
     // Light layer: the ground with only the sky's lighting effects ( engine
@@ -1071,7 +1196,7 @@ RAP_WaitTick(
             if (alpha > 1.0f)
                 alpha = 1.0f;
 
-            RAP_RenderFrame(alpha, alpha);
+            RAP_RenderFrame(alpha, alpha, 0);
         }
         else
             I_Idle();
@@ -1359,15 +1484,18 @@ Do_Game(
         }
         
         TILE_Display();
+
+        // Keep the ground for smooth scrolling: only the tiles with GPU
+        // sprites, which draw the ground objects themselves
+        if (I_SpritesAvailable())
+            RAP_KeepGround(1);
+
         SHADOW_DisplayGround();
         ENEMY_DisplayGround();
         ANIMS_DisplayGround();
         
-        // Keep the ground for smooth scrolling. scroll_flag now tells
-        // whether the next tick draws the ground one pixel lower.
-        TILE_GetLineAbove((char*)ground_next);
-        memcpy(ground_next + SCREENWIDTH, displaybuffer, SCREENWIDTH * SCREENHEIGHT);
-        ground_scroll = scroll_flag;
+        if (!I_SpritesAvailable())
+            RAP_KeepGround(0);
         
         // Air shadows after the ground snapshot: smooth scrolling draws
         // them again for every present, where their casters are
@@ -1419,6 +1547,7 @@ Do_Game(
             ground_shown = ground_next;
             ground_next = tmp;
             scroll_shown = ground_scroll;
+            tiles_shown = tiles_next;
         }
 
         if (fadeflag)
@@ -1432,7 +1561,7 @@ Do_Game(
             // Sky as drawn this tick; the ground moved on by the time
             // since the tick started, so it doesn't step back when this
             // present lands late ( vsync )
-            RAP_RenderFrame(1.0f, (float)((GFX_GetFrameTime() - local_cnt) / 3.0));
+            RAP_RenderFrame(1.0f, (float)((GFX_GetFrameTime() - local_cnt) / 3.0), 1);
         }
         else
         {

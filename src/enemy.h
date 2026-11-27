@@ -143,5 +143,5 @@ int ENEMY_GetBaseDamage(void);
 void ENEMY_Think(void);
 void ENEMY_DisplayGround(void);
 void ENEMY_DisplaySky(void);
-void ENEMY_GetDrawPos(SPRITE_SHIP *spt, int *x, int *y);
+void ENEMY_GetDrawPos(SPRITE_SHIP *spt, float *x, float *y);
 void ENEMY_SavePositions(void);
