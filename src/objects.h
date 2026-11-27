@@ -92,6 +92,7 @@ int OBJS_Load(OBJ *inobj);
 int OBJS_IsEquip(int type);
 int OBJS_LoseObj(void);
 void OBJS_DisplayStats(void);
+void OBJS_StatsThink(void);
 int OBJS_MakeSpecial(int type);
 void OBJS_Use(int type);
 void OBJS_Think(void);

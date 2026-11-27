@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 #define G3D_DIST 200
 
@@ -73,6 +74,7 @@ extern int stable[324];
 extern char *ltable, *dtable, *gtable;
 extern int ylookup[200];
 extern int retraceflag;
+extern int gfx_shade_only;
 extern int G3D_viewx, G3D_viewy, G3D_viewz;
 extern int G3D_x, G3D_y, G3D_z, G3D_screenx, G3D_screeny;
 
@@ -81,6 +83,7 @@ void GFX_UpdateTimer(void);
 void GFX_InitSystem(void);
 void GFX_InitVideo(char *curpal);
 int GFX_GetFrameCount(void);
+double GFX_GetFrameTime(void);
 void GFX_WaitFrames(int start, int count);
 int GFX_ClipLines(char **image, int *x, int *y, int *lx, int *ly);
 void GFX_SetPalette(char *curpal, int startpal);
@@ -124,3 +127,8 @@ void GFX_CScaleLine(char *outmem, char *inmem);
 void GFX_3D_SetView(int x, int y, int z);
 void GFX_3DPoint(void);
 
+
+// Optional foreground coverage, active only while rebuilding the sky/HUD.
+// Shading is foreground only for the HUD; sky lighting stays additive.
+void GFX_SetCoverageTarget(uint8_t *mask, char *base, bool shade_is_foreground = false);
+void GFX_MarkCoverage(char *dest, int length, bool shading = false);

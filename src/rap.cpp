@@ -33,6 +33,7 @@
 #include "i_lastscr.h"
 #include "fileids.h"
 #include "entypes.h"
+#include "lerp.h"
 
 #ifdef BUILD_WITH_SETUP
 #include "setup/se_main.h"
@@ -500,20 +501,74 @@ RAP_DisplayShieldLevel(
     }
 }
 
+static int stats_damage = -1;     // weapon destroyed warning countdown
+static int stats_blink = 1;       // low shield warning blink state
+
+/*-------------------------------------------------------------------------*
+RAP_DrawStats() - Draws the HUD. Pure drawing, so it can be repeated when
+                  the sky is redrawn between ticks ( RAP_RenderFrame ).
+ *-------------------------------------------------------------------------*/
+static void
+RAP_DrawStats(
+    void
+)
+{
+    char temp[24];
+    int shield, loop, x;
+    char* pic;
+    GFX_PIC *h;
+
+    shield = OBJS_GetAmt(S_ENERGY);
+
+    if (shield <= SHIELD_LOW && !godmode && stats_blink)
+    {
+        if (stats_damage)
+        {
+            pic = GLB_GetItem(FILE111_WEPDEST_PIC);
+            h = (GFX_PIC*)pic;
+            GFX_PutSprite(pic, (320 - LE_LONG(h->width)) >> 1, MAP_BOTTOM - 9);
+        }
+
+        pic = GLB_GetItem(FILE110_SHLDLOW_PIC);
+        h = (GFX_PIC*)pic;
+        GFX_PutSprite(pic, (320 - LE_LONG(h->width)) >> 1, MAP_BOTTOM);
+    }
+
+    OBJS_DisplayStats();
+
+    sprintf(temp, "%08u", plr.score);
+    RAP_PrintNum(119, MAP_TOP, temp);
+
+    if (demo_mode == DEMO_RECORD)
+        DEMO_DisplayStats();
+
+    if (debugflag)
+    {
+        sprintf(temp, "%02u", plr.diff[cur_game]);
+        RAP_PrintNum(18, MAP_TOP, temp);
+
+        x = MAP_LEFT + 16;
+
+        for (loop = 0; loop < 16; loop++)
+        {
+            GFX_ColorBox(x, 0, 8, 8, 240 + loop);
+            x += 8;
+        }
+    }
+}
+
 /***************************************************************************
-RAP_DisplayStats() - 
+RAP_DisplayStats() - Once per tick: HUD logic ( shield bars, death and
+                     fly-off sequences, warnings ), then the HUD drawing
  ***************************************************************************/
 void 
 RAP_DisplayStats(
     void
 )
 {
-    char temp[24];
     int super, shield, loop, x, y;
-    char* pic;
-    GFX_PIC *h;
-    static int damage = -1;
-    static int blinkflag = 1;
+    int &damage = stats_damage;
+    int &blinkflag = stats_blink;
 
     // == DISPLAY SUPER SHIELD ========================
     super = OBJS_GetAmt(S_SUPER_SHIELD);
@@ -621,47 +676,16 @@ RAP_DisplayStats(
             }
         }
         
-        if (blinkflag)
-        {
-            if (damage)
-            {
-                pic = GLB_GetItem(FILE111_WEPDEST_PIC);
-                h = (GFX_PIC*)pic;
-                GFX_PutSprite(pic, (320 - LE_LONG(h->width)) >> 1, MAP_BOTTOM - 9);
-            }
-            
-            if (startendwave == -1)
-                SND_Patch(FX_WARNING, 127);
-            
-            pic = GLB_GetItem(FILE110_SHLDLOW_PIC);
-            h = (GFX_PIC*)pic;
-            GFX_PutSprite(pic, (320 - LE_LONG(h->width)) >> 1, MAP_BOTTOM);
-        }
+        // The warnings themselves are drawn by RAP_DrawStats
+        if (blinkflag && startendwave == -1)
+            SND_Patch(FX_WARNING, 127);
     }
     
     g_oldshield = shield;
     
-    OBJS_DisplayStats();
+    OBJS_StatsThink();
     
-    sprintf(temp, "%08u", plr.score);
-    RAP_PrintNum(119, MAP_TOP, temp);
-    
-    if (demo_mode == DEMO_RECORD)
-        DEMO_DisplayStats();
-    
-    if (debugflag)
-    {
-        sprintf(temp, "%02u", plr.diff[cur_game]);
-        RAP_PrintNum(18, MAP_TOP, temp);
-        
-        x = MAP_LEFT + 16;
-        
-        for (loop = 0; loop < 16; loop++)
-        {
-            GFX_ColorBox(x, 0, 8, 8, 240 + loop);
-            x += 8;
-        }
-    }
+    RAP_DrawStats();
 }
 
 /***************************************************************************
@@ -805,6 +829,255 @@ RAP_PaletteStuff(
     cnt++;
 }
 
+/*==========================================================================
+  Smooth scrolling ( see CLAUDE.md, "Timing and wait loops" )
+
+  Each tick draws one complete frame into displaybuffer as the original
+  did. With smooth scrolling the screen is instead rebuilt for every
+  present ( RAP_RenderFrame ):
+  - the ground layer: the ground pass of the tick ( kept in ground_shown,
+    without the air shadows ) plus the air shadows, shifted down by a
+    fraction of a pixel by the video code ( I_SetGroundShift )
+  - the sky drawn over it, with every object between its position at the
+    previous and at this tick ( g_lerp, lerp.h )
+  Between two presents of tick N the logic of tick N+1 has already run, so
+  the presents in between move from state N to state N+1.
+ ==========================================================================*/
+
+float g_lerp = 1.0f;
+
+// Ground pass of the tick being drawn, and of the tick on screen. Row 0 is
+// the line above the screen, rows 1..200 the screen.
+static uint8_t ground_buf[2][SCREENWIDTH * (SCREENHEIGHT + 1)];
+static uint8_t *ground_next = ground_buf[0];
+static uint8_t *ground_shown = ground_buf[1];
+static int ground_scroll;          // next tick draws the ground 1 px lower
+static int scroll_shown;           // the same for ground_shown
+
+// Work buffers of RAP_RenderFrame; all drawing is clipped to the screen.
+static uint8_t ground_work[SCREENWIDTH * (SCREENHEIGHT + 1)];
+static uint8_t sky_work[SCREENWIDTH * SCREENHEIGHT];
+static uint8_t light_work[SCREENWIDTH * SCREENHEIGHT];
+static uint8_t sky_coverage[SCREENWIDTH * SCREENHEIGHT];
+
+// The player as drawn at this tick and at the previous one. The game moves
+// the player after drawing during the fly-off, and hides it after drawing
+// when it explodes, so the drawing uses this copy.
+typedef struct
+{
+    int x, y;                      // sprite position
+    int cx, cy;                    // center
+    int pic;                       // playerpic
+    int flash;                     // g_flash
+    int draw;                      // draw_player
+}PLAYERDRAW;
+
+static PLAYERDRAW plr_draw, plr_prev;
+static int plr_valid;              // plr_draw was set in this game
+static int plr_has_prev;           // plr_prev too
+
+/*-------------------------------------------------------------------------*
+RAP_KeepPlayer () - Keeps the player state drawn at this tick
+ *-------------------------------------------------------------------------*/
+static void
+RAP_KeepPlayer(
+    void
+)
+{
+    plr_prev = plr_draw;
+    plr_has_prev = plr_valid;
+
+    plr_draw.x = playerx;
+    plr_draw.y = playery;
+    plr_draw.cx = player_cx;
+    plr_draw.cy = player_cy;
+    plr_draw.pic = playerpic;
+    plr_draw.flash = g_flash;
+    plr_draw.draw = draw_player;
+    plr_valid = 1;
+}
+
+/***************************************************************************
+RAP_GetPlayerDrawCenter () - Player center to draw at ( interpolated between
+                             ticks ), and its offset from the center at this
+                             tick, for things that follow the player
+ ***************************************************************************/
+void
+RAP_GetPlayerDrawCenter(
+    int *cx,               // OUTPUT: center x
+    int *cy,               // OUTPUT: center y
+    int *ox,               // OUTPUT: offset x
+    int *oy                // OUTPUT: offset y
+)
+{
+    if (!plr_valid)
+    {
+        *cx = player_cx;
+        *cy = player_cy;
+        *ox = 0;
+        *oy = 0;
+        return;
+    }
+
+    *cx = plr_draw.cx;
+    *cy = plr_draw.cy;
+
+    if (plr_has_prev)
+    {
+        *cx = LERP(plr_prev.cx, plr_draw.cx);
+        *cy = LERP(plr_prev.cy, plr_draw.cy);
+    }
+
+    *ox = *cx - plr_draw.cx;
+    *oy = *cy - plr_draw.cy;
+}
+
+/*-------------------------------------------------------------------------*
+RAP_DrawPlayer () - Draws the player ship with its engine flames
+ *-------------------------------------------------------------------------*/
+static void
+RAP_DrawPlayer(
+    void
+)
+{
+    int x, y, cx, cy, ox, oy, pic;
+
+    if (!plr_valid || !plr_draw.draw)
+        return;
+
+    RAP_GetPlayerDrawCenter(&cx, &cy, &ox, &oy);
+    x = plr_draw.x + ox;
+    y = plr_draw.y + oy;
+    pic = plr_draw.pic;
+
+    FLAME_Down(cx - o_engine[pic] - 3, cy + 15, 4, gl_cnt % 2);
+    FLAME_Down(cx + o_engine[pic] - 2, cy + 15, 4, gl_cnt % 2);
+    GFX_PutSprite((char*)GLB_GetItem(curship[pic + plr_draw.flash]), x, y);
+}
+
+/*-------------------------------------------------------------------------*
+RAP_DrawSky () - Draws everything above the ground layer
+ *-------------------------------------------------------------------------*/
+static void
+RAP_DrawSky(
+    void
+)
+{
+    ENEMY_DisplaySky();
+    SHOTS_Display();
+    BONUS_Display();
+    ANIMS_DisplaySky();
+    RAP_DrawPlayer();
+    ANIMS_DisplayHigh();
+    ESHOT_Display();
+}
+
+/*-------------------------------------------------------------------------*
+RAP_SavePositions () - Start of a tick: keeps what was drawn at the last
+                       tick for interpolation
+ *-------------------------------------------------------------------------*/
+static void
+RAP_SavePositions(
+    void
+)
+{
+    ENEMY_SavePositions();
+    SHOTS_SavePositions();
+    ESHOT_SavePositions();
+    BONUS_SavePositions();
+    ANIMS_SavePositions();
+}
+
+/*-------------------------------------------------------------------------*
+RAP_RenderFrame () - Builds and presents the screen for smooth scrolling
+ *-------------------------------------------------------------------------*/
+static void
+RAP_RenderFrame(
+    float sky_alpha,       // INPUT : 0..1 from the previous tick to this one
+    float ground_alpha     // INPUT : 0..1 how far the shown ground has moved
+                           //         towards the next tick
+)
+{
+    char *real;
+    int loop;
+
+    if (ground_alpha < 0.0f)
+        ground_alpha = 0.0f;
+    if (ground_alpha > 1.0f)
+        ground_alpha = 1.0f;
+
+    real = displaybuffer;
+    g_lerp = sky_alpha;
+
+    // Ground layer: ground pass plus the air shadows
+    memcpy(ground_work, ground_shown, sizeof(ground_work));
+    displaybuffer = (char*)ground_work + SCREENWIDTH;
+    SHADOW_DisplaySky(scroll_shown ? ground_alpha : 0.0f);
+
+    // Light layer: the ground with only the sky's lighting effects ( engine
+    // flames, glows, smoke ), so the video code can tell lit ground from
+    // sprites and move the ground under the lighting too
+    memcpy(light_work, ground_work + SCREENWIDTH, SCREENWIDTH * SCREENHEIGHT);
+    displaybuffer = (char*)light_work;
+    gfx_shade_only = 1;
+    RAP_DrawSky();
+    gfx_shade_only = 0;
+
+    // Sky and HUD, drawn over the ground so shading effects see it
+    memcpy(sky_work, ground_work + SCREENWIDTH, SCREENWIDTH * SCREENHEIGHT);
+    displaybuffer = (char*)sky_work;
+    memset(sky_coverage, 0, sizeof(sky_coverage));
+    GFX_SetCoverageTarget(sky_coverage, displaybuffer);
+    RAP_DrawSky();
+    GFX_SetCoverageTarget(sky_coverage, displaybuffer, true);
+    RAP_DrawStats();
+    GFX_SetCoverageTarget(NULL, NULL);
+
+    I_SetGroundLayer(ground_work, light_work, sky_coverage,
+                     MAP_LEFT, MAP_RIGHT, scroll_shown);
+    I_SetGroundShift(ground_alpha);
+
+    displaybuffer = real;
+    g_lerp = 1.0f;
+
+    // Map columns only: the shield bars live in displayscreen
+    for (loop = 0; loop < SCREENHEIGHT; loop++)
+    {
+        memcpy(displayscreen + loop * SCREENWIDTH + MAP_LEFT,
+               sky_work + loop * SCREENWIDTH + MAP_LEFT, MAP_RIGHT - MAP_LEFT);
+    }
+
+    I_FinishUpdate();
+}
+
+/*-------------------------------------------------------------------------*
+RAP_WaitTick () - Waits until the next game tick ( 3 frames after start ).
+                  With smooth scrolling it keeps presenting meanwhile, with
+                  everything moved on by the elapsed time.
+ *-------------------------------------------------------------------------*/
+static void
+RAP_WaitTick(
+    int start              // INPUT : frame count of the last tick
+)
+{
+    float alpha;
+
+    while (GFX_GetFrameCount() - start < 3)
+    {
+        if (I_LayersActive() && I_PresentDue())
+        {
+            alpha = (float)((GFX_GetFrameTime() - start) / 3.0);
+
+            if (alpha > 1.0f)
+                alpha = 1.0f;
+
+            RAP_RenderFrame(alpha, alpha);
+        }
+        else
+            I_Idle();
+    }
+}
+
 /***************************************************************************
 Do_Game () - The main game thing this is it dude
  ***************************************************************************/
@@ -872,9 +1145,18 @@ Do_Game(
     IMS_StartAck();
     memset(buttons, 0, sizeof(buttons));
     
+    plr_valid = 0;
+    plr_has_prev = 0;
+
     do
     {
         num_shadows = num_gshadows = 0;
+
+        // Finish the last tick's draw ( turret lines, flash ) and keep the
+        // positions it drew for interpolation
+        SHOTS_RemoveLines();
+        RAP_SavePositions();
+        g_flash = 0;
         
         #ifdef __ANDROID__
         if (!I_GetNeedResize(true))
@@ -885,6 +1167,9 @@ Do_Game(
         
         if (KBD_IsKey(SC_F1))                                                                   
         {
+            // Dialogs draw into displaybuffer: present it as a single layer
+            // ( RAP_RenderFrame switches the layers on again next tick )
+            I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
             SWD_SetClearFlag(0);
             IPT_End();
             HELP_Win("OVERVW06_TXT");
@@ -910,6 +1195,7 @@ Do_Game(
             {
                 I_Idle();
             }
+            I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
             SWD_SetClearFlag(0);
             RAP_ClearSides();
             WIN_Pause();
@@ -1065,32 +1351,37 @@ Do_Game(
         OBJS_Think();
         
         if (draw_player)
-            SHADOW_Add(curship[playerpic + g_flash], playerx, playery);
+        {
+            if (plr_valid)
+                SHADOW_Add(curship[playerpic + g_flash], playerx, playery, plr_draw.x, plr_draw.y);
+            else
+                SHADOW_Add(curship[playerpic + g_flash], playerx, playery, playerx, playery);
+        }
         
         TILE_Display();
         SHADOW_DisplayGround();
         ENEMY_DisplayGround();
-        SHADOW_DisplaySky();
         ANIMS_DisplayGround();
         
-        ENEMY_DisplaySky();
-        SHOTS_Display();
-        BONUS_Display();
-        ANIMS_DisplaySky();
+        // Keep the ground for smooth scrolling. scroll_flag now tells
+        // whether the next tick draws the ground one pixel lower.
+        TILE_GetLineAbove((char*)ground_next);
+        memcpy(ground_next + SCREENWIDTH, displaybuffer, SCREENWIDTH * SCREENHEIGHT);
+        ground_scroll = scroll_flag;
         
-        if (draw_player)
-        {
-            FLAME_Down(player_cx - o_engine[playerpic] - 3, player_cy + 15, 4, gl_cnt % 2);
-            FLAME_Down(player_cx + o_engine[playerpic] - 2, player_cy + 15, 4, gl_cnt % 2);
-            GFX_PutSprite((char*)GLB_GetItem(curship[playerpic + g_flash]), playerx, playery);
-            g_flash = 0;
-        }
+        // Air shadows after the ground snapshot: smooth scrolling draws
+        // them again for every present, where their casters are
+        SHADOW_DisplaySky();
         
-        ANIMS_DisplayHigh();
-        ESHOT_Display();
+        RAP_KeepPlayer();
+        RAP_DrawSky();
         
         if (fadeflag)
         {
+            // The shake has no layers. Switch them off before RAP_WaitTick,
+            // or its presents would still show the unshaken frame
+            I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
+
             if (fadecnt >= FADE_FRAMES - 1)
             {
                 RAP_ClearSides();
@@ -1118,14 +1409,36 @@ Do_Game(
         
         RAP_DisplayStats();
         
-        GFX_WaitFrames(local_cnt, 3);
+        RAP_WaitTick(local_cnt);
         
         local_cnt = GFX_GetFrameCount();
         
+        // This tick's ground goes on screen
+        {
+            uint8_t *tmp = ground_shown;
+            ground_shown = ground_next;
+            ground_next = tmp;
+            scroll_shown = ground_scroll;
+        }
+
         if (fadeflag)
+        {
+            // The shake moves the whole screen sideways: no layers ( already
+            // switched off above )
             TILE_ShakeScreen();
+        }
+        else if (I_LayersAvailable())
+        {
+            // Sky as drawn this tick; the ground moved on by the time
+            // since the tick started, so it doesn't step back when this
+            // present lands late ( vsync )
+            RAP_RenderFrame(1.0f, (float)((GFX_GetFrameTime() - local_cnt) / 3.0));
+        }
         else
+        {
+            I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
             TILE_DisplayScreen();
+        }
         
         if (startfadeflag)
         {
@@ -1157,6 +1470,7 @@ Do_Game(
         
         if (KBD_Key(SC_X) && KBD_Key(SC_ALT))
         {
+            I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
             RAP_ClearSides();
             SWD_SetClearFlag(0);
             IPT_End();
@@ -1183,6 +1497,7 @@ Do_Game(
             
             if (!demo_mode)
             {
+                I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
                 SWD_SetClearFlag(0);
 
                 #ifdef __ANDROID__
@@ -1226,6 +1541,8 @@ Do_Game(
                 break;
         }
     } while (!end_wave);
+
+    I_SetGroundLayer(NULL, NULL, NULL, 0, 0, 0);
     
     GFX_FadeOut(0, 0, 0, 32);
     

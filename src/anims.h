@@ -42,6 +42,9 @@ typedef struct ANIMS_S
     int groundflag;
     SPRITE_SHIP *en;
     int edone;
+    int pdx;                     // dx, dy drawn at the previous tick
+    int pdy;                     // ( ANIMS_SavePositions, lerp.h )
+    int has_prev;                // pdx, pdy valid
 }ANIMS;
 
 #define A_LARGE_GROUND_EXPLO1  0
@@ -81,3 +84,4 @@ void ANIMS_Think(void);
 void ANIMS_DisplayGround(void);
 void ANIMS_DisplaySky(void);
 void ANIMS_DisplayHigh(void);
+void ANIMS_SavePositions(void);

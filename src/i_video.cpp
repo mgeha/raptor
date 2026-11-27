@@ -32,6 +32,7 @@
 
 #include "common.h"
 #include "i_video.h"
+#include "video_layers.h"
 #include "m_misc.h"
 #include "ptrapi.h"
 #include "input.h"
@@ -70,6 +71,55 @@ static SDL_Rect blit_rect = {
 };
 
 static uint32_t pixel_format;
+
+// Layered presentation for smooth scrolling ( I_SetGroundLayer ). The ground
+// is a separate 320x201 paletted buffer ( row 0 is the line above the
+// screen ) that is drawn shifted down by a fraction of a pixel. The finished
+// screen goes on top, with the pixels that still show the ground made
+// transparent. Ground and sky each have a 32-bit buffer, a streaming
+// texture and an upscaled target texture, like the single-layer path.
+
+#define GROUNDHEIGHT ( SCREENHEIGHT + 1 )
+
+int smooth_scroll;
+
+static SDL_Surface *groundsurface = NULL;
+static SDL_Surface *argbground = NULL;
+static SDL_Surface *skysurface = NULL;
+static SDL_Texture *texture_ground = NULL;
+static SDL_Texture *texture_ground_up = NULL;
+static SDL_Texture *texture_sky = NULL;
+static SDL_Texture *texture_sky_up = NULL;
+
+// Light layer: the lighting the sky effects ( flames, glows, smoke ) add to
+// the ground, drawn additively over the shifted ground, so the ground under
+// them moves too. lightsurface holds the ground with only that lighting
+// applied; lightrgb the per-pixel amount it adds.
+static SDL_Surface *lightsurface = NULL;
+static SDL_Surface *lightrgb = NULL;
+static SDL_Texture *texture_light = NULL;
+static SDL_Texture *texture_light_up = NULL;
+static bool light_ok = false;        // additive blending works
+static bool light_active = false;    // lightsurface is valid for this frame
+
+static SDL_Rect ground_rect = {
+    0,
+    0,
+    SCREENWIDTH,
+    GROUNDHEIGHT
+};
+
+static uint8_t ground_coverage[SCREENWIDTH * SCREENHEIGHT];
+static bool ground_active = false;
+static int ground_x0, ground_x1;      // columns where the ground shows through
+static int ground_scroll;            // ground moves 1 px down by the next tick
+static float ground_shift;           // fraction of that move to show now
+
+// Present pacing for the sub-tick presents ( I_PresentDue )
+
+static bool vsync_active = false;
+static unsigned int present_interval = 16;
+static unsigned int last_present;
 
 // palette
 
@@ -211,6 +261,7 @@ void VIDEO_LoadPrefs(void)
     aspect_ratio_correct = INI_GetPreferenceLong("Video", "aspect_ratio_correct", 1);
     txt_fullscreen = INI_GetPreferenceLong("Video", "txt_fullscreen", 0);
     vsync = INI_GetPreferenceLong("Video", "vsync", 0);
+    smooth_scroll = INI_GetPreferenceLong("Video", "smooth_scroll", 1);
 }
 
 static bool MouseShouldBeGrabbed()
@@ -648,6 +699,173 @@ static void LimitTextureSize(int *w_upscale, int *h_upscale)
     }
 }
 
+// Creates ( or recreates ) the upscaled target textures of the ground and
+// sky layers. Expects the "linear" scale quality hint to be set.
+static void CreateUpscaledLayers(int w_upscale, int h_upscale)
+{
+    SDL_BlendMode premultiplied;
+
+    if (texture_ground_up != NULL)
+    {
+        SDL_DestroyTexture(texture_ground_up);
+    }
+
+    if (texture_sky_up != NULL)
+    {
+        SDL_DestroyTexture(texture_sky_up);
+    }
+
+    if (texture_light_up != NULL)
+    {
+        SDL_DestroyTexture(texture_light_up);
+        texture_light_up = NULL;
+    }
+
+    // Optional: without it the lighting stays in the sky layer
+    light_ok = false;
+
+    if (texture_light != NULL)
+    {
+        texture_light_up = SDL_CreateTexture(renderer,
+                                             SDL_PIXELFORMAT_ARGB8888,
+                                             SDL_TEXTUREACCESS_TARGET,
+                                             w_upscale*SCREENWIDTH,
+                                             h_upscale*SCREENHEIGHT);
+
+        light_ok = texture_light_up != NULL
+                && SDL_SetTextureBlendMode(texture_light_up, SDL_BLENDMODE_ADD) == 0;
+    }
+
+    texture_ground_up = SDL_CreateTexture(renderer,
+                                          pixel_format,
+                                          SDL_TEXTUREACCESS_TARGET,
+                                          w_upscale*SCREENWIDTH,
+                                          h_upscale*GROUNDHEIGHT);
+
+    texture_sky_up = SDL_CreateTexture(renderer,
+                                       SDL_PIXELFORMAT_ARGB8888,
+                                       SDL_TEXTUREACCESS_TARGET,
+                                       w_upscale*SCREENWIDTH,
+                                       h_upscale*SCREENHEIGHT);
+
+    if (texture_ground_up == NULL || texture_sky_up == NULL)
+    {
+        // Not fatal: fall back to the single-layer path
+        printf("CreateUpscaledLayers: %s\n", SDL_GetError());
+        smooth_scroll = 0;
+        ground_active = false;
+        return;
+    }
+
+    SDL_SetTextureBlendMode(texture_ground_up, SDL_BLENDMODE_NONE);
+
+    // The sky pixels are either opaque or ( 0,0,0,0 ), so they are already
+    // premultiplied; that blends correctly with linear filtering at edges.
+    premultiplied = SDL_ComposeCustomBlendMode(
+        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+        SDL_BLENDOPERATION_ADD,
+        SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+        SDL_BLENDOPERATION_ADD);
+
+    if (SDL_SetTextureBlendMode(texture_sky_up, premultiplied) != 0)
+    {
+        SDL_SetTextureBlendMode(texture_sky_up, SDL_BLENDMODE_BLEND);
+    }
+}
+
+// Creates the buffers and streaming textures of the ground and sky layers.
+// Expects the "nearest" scale quality hint to be set.
+static void CreateLayers(void)
+{
+    texture_ground = SDL_CreateTexture(renderer,
+                                       pixel_format,
+                                       SDL_TEXTUREACCESS_STREAMING,
+                                       SCREENWIDTH, GROUNDHEIGHT);
+
+    texture_sky = SDL_CreateTexture(renderer,
+                                    SDL_PIXELFORMAT_ARGB8888,
+                                    SDL_TEXTUREACCESS_STREAMING,
+                                    SCREENWIDTH, SCREENHEIGHT);
+
+    if (texture_ground == NULL || texture_sky == NULL)
+    {
+        printf("CreateLayers: %s\n", SDL_GetError());
+        smooth_scroll = 0;
+        return;
+    }
+
+    // Both are copied 1:1 into their upscaled target texture
+    SDL_SetTextureBlendMode(texture_ground, SDL_BLENDMODE_NONE);
+    SDL_SetTextureBlendMode(texture_sky, SDL_BLENDMODE_NONE);
+
+    if (groundsurface == NULL)
+    {
+        groundsurface = SDL_CreateRGBSurface(0,
+                                             SCREENWIDTH, GROUNDHEIGHT, 8,
+                                             0, 0, 0, 0);
+        SDL_FillRect(groundsurface, NULL, 0);
+
+        // Share the palette, so palette changes reach both layers
+        SDL_SetSurfacePalette(groundsurface, screenbuffer->format->palette);
+    }
+
+    if (argbground == NULL)
+    {
+        argbground = SDL_CreateRGBSurfaceWithFormat(0,
+                                                    SCREENWIDTH, GROUNDHEIGHT,
+                                                    argbbuffer->format->BitsPerPixel,
+                                                    pixel_format);
+    }
+
+    if (skysurface == NULL)
+    {
+        skysurface = SDL_CreateRGBSurfaceWithFormat(0,
+                                                    SCREENWIDTH, SCREENHEIGHT, 32,
+                                                    SDL_PIXELFORMAT_ARGB8888);
+    }
+
+    // Light layer ( optional )
+
+    texture_light = SDL_CreateTexture(renderer,
+                                      SDL_PIXELFORMAT_ARGB8888,
+                                      SDL_TEXTUREACCESS_STREAMING,
+                                      SCREENWIDTH, SCREENHEIGHT);
+
+    if (texture_light != NULL)
+    {
+        SDL_SetTextureBlendMode(texture_light, SDL_BLENDMODE_NONE);
+    }
+
+    if (lightsurface == NULL)
+    {
+        lightsurface = SDL_CreateRGBSurface(0,
+                                            SCREENWIDTH, SCREENHEIGHT, 8,
+                                            0, 0, 0, 0);
+    }
+
+    if (lightrgb == NULL)
+    {
+        lightrgb = SDL_CreateRGBSurfaceWithFormat(0,
+                                                  SCREENWIDTH, SCREENHEIGHT, 32,
+                                                  SDL_PIXELFORMAT_ARGB8888);
+    }
+
+    if (lightsurface == NULL || lightrgb == NULL)
+    {
+        if (texture_light != NULL)
+        {
+            SDL_DestroyTexture(texture_light);
+            texture_light = NULL;
+        }
+    }
+
+    if (groundsurface == NULL || argbground == NULL || skysurface == NULL)
+    {
+        printf("CreateLayers: %s\n", SDL_GetError());
+        smooth_scroll = 0;
+    }
+}
+
 static void CreateUpscaledTexture(bool force)
 {
     int w, h;
@@ -730,6 +948,204 @@ static void CreateUpscaledTexture(bool force)
     {
         SDL_DestroyTexture(old_texture);
     }
+
+    if (smooth_scroll)
+    {
+        CreateUpscaledLayers(w_upscale, h_upscale);
+    }
+}
+
+//
+// DrawLayers - renders the ground layer, shifted down by ground_shift
+// pixels, and the screen on top of it ( see I_SetGroundLayer )
+//
+static void DrawLayers(void)
+{
+    const uint8_t *scr, *gnd, *lit;
+    uint32_t *sky, *add;
+    int y, lw, lh;
+    bool use_light;
+    SDL_FRect dst;
+    SDL_Rect clip;
+
+    use_light = light_active && light_ok;
+
+    // Ground: paletted buffer -> 32-bit buffer -> texture
+
+    SDL_LowerBlit(groundsurface, &ground_rect, argbground, &ground_rect);
+    SDL_UpdateTexture(texture_ground, NULL, argbground->pixels, argbground->pitch);
+
+    // Sky: the finished screen. In the ground columns, pixels that still
+    // show the ground become transparent; so do pixels that show the ground
+    // with only the sky's lighting on it, and that lighting goes into the
+    // light layer instead. The palette has no alpha, so the opaque pixels
+    // get theirs here. Covered foreground always stays opaque.
+
+    for (y = 0; y < SCREENHEIGHT; y++)
+    {
+        scr = (const uint8_t *)screenbuffer->pixels + y * screenbuffer->pitch;
+        gnd = (const uint8_t *)groundsurface->pixels + (y + 1) * groundsurface->pitch;
+        sky = (uint32_t *)((uint8_t *)skysurface->pixels + y * skysurface->pitch);
+        lit = use_light ? (const uint8_t *)lightsurface->pixels + y * lightsurface->pitch : NULL;
+        add = use_light ? (uint32_t *)((uint8_t *)lightrgb->pixels + y * lightrgb->pitch) : NULL;
+
+        I_BuildLayerRow(scr, gnd, lit, ground_coverage + y * SCREENWIDTH,
+                        palette, sky, add, ground_x0, ground_x1);
+    }
+
+    SDL_UpdateTexture(texture_sky, NULL, skysurface->pixels, skysurface->pitch);
+
+    if (use_light)
+    {
+        SDL_UpdateTexture(texture_light, NULL, lightrgb->pixels, lightrgb->pitch);
+    }
+
+    // Make sure the pillarboxes are kept clear each frame.
+
+    SDL_RenderClear(renderer);
+
+    // Upscale the layers with "nearest" scaling
+
+    SDL_SetRenderTarget(renderer, texture_ground_up);
+    SDL_RenderCopy(renderer, texture_ground, NULL, NULL);
+    SDL_SetRenderTarget(renderer, texture_sky_up);
+    SDL_RenderCopy(renderer, texture_sky, NULL, NULL);
+
+    if (use_light)
+    {
+        SDL_SetRenderTarget(renderer, texture_light_up);
+        SDL_RenderCopy(renderer, texture_light, NULL, NULL);
+    }
+
+    SDL_SetRenderTarget(renderer, NULL);
+
+    // Compose on screen with linear scaling. Row 0 of the ground texture is
+    // the line above the screen, so at a shift of 0 the ground starts one
+    // pixel above the top edge. Clip to the game area.
+
+    SDL_RenderGetLogicalSize(renderer, &lw, &lh);
+
+    if (lw == 0 || lh == 0)
+    {
+        SDL_GetRendererOutputSize(renderer, &lw, &lh);
+    }
+
+    clip.x = 0;
+    clip.y = 0;
+    clip.w = lw;
+    clip.h = lh;
+    SDL_RenderSetClipRect(renderer, &clip);
+
+    dst.x = 0;
+    dst.y = (ground_shift - 1.0f) * lh / SCREENHEIGHT;
+    dst.w = (float)lw;
+    dst.h = (float)lh * GROUNDHEIGHT / SCREENHEIGHT;
+    SDL_RenderCopyF(renderer, texture_ground_up, NULL, &dst);
+
+    // The lighting stays where its effects are, the ground moves under it
+
+    if (use_light)
+    {
+        SDL_RenderCopy(renderer, texture_light_up, NULL, NULL);
+    }
+
+    SDL_RenderCopy(renderer, texture_sky_up, NULL, NULL);
+
+    SDL_RenderSetClipRect(renderer, NULL);
+}
+
+//
+// I_SetGroundLayer - Switches to layered presentation for smooth scrolling.
+// ground is a SCREENWIDTH x ( SCREENHEIGHT + 1 ) paletted buffer whose row 0
+// is the line just above the screen. In columns x0..x1-1 every screen pixel
+// equal to the ground pixel below it is treated as ground unless coverage
+// marks it as foreground. light ( may be NULL ) is the screen-sized ground
+// with only the sky's lighting applied;
+// screen pixels equal to it are treated as lit ground. scroll tells whether
+// the ground moves one pixel down by the next tick. A NULL ground switches
+// back to the single-layer path.
+//
+void I_SetGroundLayer(const uint8_t *ground, const uint8_t *light,
+                      const uint8_t *coverage,
+                      int x0, int x1, int scroll)
+{
+    int y;
+
+    ground_shift = 0.0f;
+
+    if (ground == NULL || coverage == NULL || !smooth_scroll || groundsurface == NULL)
+    {
+        ground_active = false;
+        light_active = false;
+        memset(ground_coverage, 0, sizeof(ground_coverage));
+        return;
+    }
+
+    for (y = 0; y < GROUNDHEIGHT; y++)
+    {
+        memcpy((uint8_t *)groundsurface->pixels + y * groundsurface->pitch,
+               ground + y * SCREENWIDTH, SCREENWIDTH);
+    }
+
+    light_active = light != NULL && lightsurface != NULL;
+
+    if (light_active)
+    {
+        for (y = 0; y < SCREENHEIGHT; y++)
+        {
+            memcpy((uint8_t *)lightsurface->pixels + y * lightsurface->pitch,
+                   light + y * SCREENWIDTH, SCREENWIDTH);
+        }
+    }
+
+    memcpy(ground_coverage, coverage, sizeof(ground_coverage));
+    ground_x0 = x0;
+    ground_x1 = x1;
+    ground_scroll = scroll;
+    ground_active = true;
+}
+
+//
+// I_SetGroundShift - Sets how far ( 0..1 ) the ground has moved towards its
+// position at the next tick
+//
+void I_SetGroundShift(float alpha)
+{
+    if (alpha < 0.0f)
+        alpha = 0.0f;
+    if (alpha > 1.0f)
+        alpha = 1.0f;
+
+    ground_shift = ground_scroll ? alpha : 0.0f;
+}
+
+//
+// I_LayersAvailable - True if smooth scrolling is on and its textures exist
+//
+bool I_LayersAvailable(void)
+{
+    return smooth_scroll && groundsurface != NULL && texture_ground_up != NULL;
+}
+
+//
+// I_LayersActive - True if presents in between ticks show a moving ground
+//
+bool I_LayersActive(void)
+{
+    return ground_active && smooth_scroll;
+}
+
+//
+// I_PresentDue - True if an extra present now would show a new display
+// frame. With vsync the present itself waits for the display; the minimum
+// interval only guards against presents that don't block ( e.g. while the
+// window is hidden ).
+//
+bool I_PresentDue(void)
+{
+    unsigned int interval = vsync_active ? present_interval / 2 : present_interval;
+
+    return SDL_GetTicks() - last_present >= interval;
 }
 
 //
@@ -816,33 +1232,41 @@ void I_FinishUpdate (void)
         }
     }
 
-    // Blit from the paletted 8-bit screen buffer to the intermediate
-    // 32-bit RGBA buffer that we can load into the texture.
+    if (ground_active && smooth_scroll)
+    {
+        DrawLayers();
+    }
+    else
+    {
+        // Blit from the paletted 8-bit screen buffer to the intermediate
+        // 32-bit RGBA buffer that we can load into the texture.
 
-    SDL_LowerBlit(screenbuffer, &blit_rect, argbbuffer, &blit_rect);
+        SDL_LowerBlit(screenbuffer, &blit_rect, argbbuffer, &blit_rect);
 
-    // Update the intermediate texture with the contents of the RGBA buffer.
+        // Update the intermediate texture with the contents of the RGBA buffer.
 
-    SDL_UpdateTexture(texture, NULL, argbbuffer->pixels, argbbuffer->pitch);
+        SDL_UpdateTexture(texture, NULL, argbbuffer->pixels, argbbuffer->pitch);
 
-    // Make sure the pillarboxes are kept clear each frame.
+        // Make sure the pillarboxes are kept clear each frame.
 
-    SDL_RenderClear(renderer);
+        SDL_RenderClear(renderer);
 
-    // Render this intermediate texture into the upscaled texture
-    // using "nearest" integer scaling.
+        // Render this intermediate texture into the upscaled texture
+        // using "nearest" integer scaling.
 
-    SDL_SetRenderTarget(renderer, texture_upscaled);
-    SDL_RenderCopy(renderer, texture, NULL, NULL);
+        SDL_SetRenderTarget(renderer, texture_upscaled);
+        SDL_RenderCopy(renderer, texture, NULL, NULL);
 
-    // Finally, render this upscaled texture to screen using linear scaling.
+        // Finally, render this upscaled texture to screen using linear scaling.
 
-    SDL_SetRenderTarget(renderer, NULL);
-    SDL_RenderCopy(renderer, texture_upscaled, NULL, NULL);
+        SDL_SetRenderTarget(renderer, NULL);
+        SDL_RenderCopy(renderer, texture_upscaled, NULL, NULL);
+    }
 
     // Draw!
 
     SDL_RenderPresent(renderer);
+    last_present = SDL_GetTicks();
 
 #if 0
     // Restore background and undo the disk indicator, if it was drawn.
@@ -1311,6 +1735,12 @@ static void SetVideoMode(void)
         // all associated textures get destroyed
         texture = NULL;
         texture_upscaled = NULL;
+        texture_ground = NULL;
+        texture_ground_up = NULL;
+        texture_sky = NULL;
+        texture_sky_up = NULL;
+        texture_light = NULL;
+        texture_light_up = NULL;
     }
 
     renderer = SDL_CreateRenderer(screen, -1, renderer_flags);
@@ -1336,6 +1766,15 @@ static void SetVideoMode(void)
     {
         EXIT_Error("Error creating renderer for screen window: %s",
                 SDL_GetError());
+    }
+
+    // Pacing of the extra presents between ticks ( I_PresentDue )
+    {
+        SDL_RendererInfo rinfo;
+
+        vsync_active = SDL_GetRendererInfo(renderer, &rinfo) == 0
+                    && (rinfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
+        present_interval = 1000 / (mode.refresh_rate > 0 ? mode.refresh_rate : 60);
     }
 
     // Important: Set the "logical size" of the rendering context. At the same
@@ -1416,6 +1855,13 @@ static void SetVideoMode(void)
                                 pixel_format,
                                 SDL_TEXTUREACCESS_STREAMING,
                                 SCREENWIDTH, SCREENHEIGHT);
+
+    // Buffers and textures for smooth scrolling ( I_SetGroundLayer )
+
+    if (smooth_scroll)
+    {
+        CreateLayers();
+    }
 
     // Initially create the upscaled texture for rendering to screen
 

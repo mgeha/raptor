@@ -8,6 +8,7 @@
 #include "tile.h"
 #include "fileids.h"
 #include "entypes.h"
+#include "lerp.h"
 
 #define MAX_ANIMLIB 25
 #define MAX_ANIMS   100
@@ -393,6 +394,44 @@ ANIMS_Think(
     }
 }
 
+/*-------------------------------------------------------------------------*
+ANIMS_GetDrawPos () - Position to draw a sky anim at ( interpolated between
+                      ticks, see lerp.h ). FALSE for anims that ANIMS_Think
+                      hasn't placed yet ( started after the draw ).
+ *-------------------------------------------------------------------------*/
+static int
+ANIMS_GetDrawPos(
+    ANIMS *cur,            // INPUT : anim
+    int *x,                // OUTPUT: x position
+    int *y                 // OUTPUT: y position
+)
+{
+    int cx, cy, ox, oy;
+
+    if (cur->curframe == 0)
+        return 0;
+
+    if (cur->lib->playerflag)
+    {
+        // Follows the player ( gun flash, shield glow )
+        RAP_GetPlayerDrawCenter(&cx, &cy, &ox, &oy);
+        *x = cur->dx + ox;
+        *y = cur->dy + oy;
+    }
+    else if (cur->has_prev)
+    {
+        *x = LERP(cur->pdx, cur->dx);
+        *y = LERP(cur->pdy, cur->dy);
+    }
+    else
+    {
+        *x = cur->dx;
+        *y = cur->dy;
+    }
+
+    return 1;
+}
+
 /***************************************************************************
 ANIMS_DisplayGround () - Displays All Active ANIMS on the Ground
  ***************************************************************************/
@@ -428,19 +467,23 @@ ANIMS_DisplaySky(
 {
     ANIMS *cur;
     char *pic;
+    int x, y;
 
     for (cur = first_anims.next; &last_anims != cur; cur = cur->next)
     {
         if (cur->groundflag != MID_AIR)
             continue;
         
+        if (!ANIMS_GetDrawPos(cur, &x, &y))
+            continue;
+
         pic = (char*)GLB_GetItem(cur->item);
         
         if (cur->lib->transparent)
-            GFX_ShadeShape(LIGHT, pic, cur->dx, cur->dy);
+            GFX_ShadeShape(LIGHT, pic, x, y);
         
         else
-            GFX_PutSprite(pic, cur->dx, cur->dy);
+            GFX_PutSprite(pic, x, y);
     }
 }
 
@@ -454,17 +497,45 @@ ANIMS_DisplayHigh(
 {
     ANIMS *cur;
     char *pic;
+    int x, y;
 
     for (cur = first_anims.next; &last_anims != cur; cur = cur->next)
     {
         if (cur->groundflag != HIGH_AIR)
             continue;
         
+        if (!ANIMS_GetDrawPos(cur, &x, &y))
+            continue;
+
         pic = (char*)GLB_GetItem(cur->item);
         
         if (cur->lib->transparent)
-            GFX_ShadeShape(LIGHT, pic, cur->dx, cur->dy);
+            GFX_ShadeShape(LIGHT, pic, x, y);
         else
-            GFX_PutSprite(pic, cur->dx, cur->dy);
+            GFX_PutSprite(pic, x, y);
+    }
+}
+
+/***************************************************************************
+ANIMS_SavePositions () - Keeps the positions drawn this tick for
+                         interpolation in the next one
+ ***************************************************************************/
+void
+ANIMS_SavePositions(
+    void
+)
+{
+    ANIMS *cur;
+
+    for (cur = first_anims.next; &last_anims != cur; cur = cur->next)
+    {
+        // Anims started after the draw ( RAP_DisplayStats ) have no
+        // position yet
+        if (cur->curframe == 0)
+            continue;
+
+        cur->pdx = cur->dx;
+        cur->pdy = cur->dy;
+        cur->has_prev = 1;
     }
 }

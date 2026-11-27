@@ -582,8 +582,26 @@ OBJS_Init(
     lib->shieldflag = 0;
 }
 
+static int dpos;                  // damage detector scan position
+
 /***************************************************************************
-OBJS_DisplayStats() - Display game screen object stuff
+OBJS_StatsThink() - Once per tick: moves the damage detector scan lines
+ ***************************************************************************/
+void
+OBJS_StatsThink(
+    void
+)
+{
+    if (p_objs[S_DETECT] && ENEMY_GetBaseDamage() <= 0)
+    {
+        dpos++;
+        dpos %= 50;
+    }
+}
+
+/***************************************************************************
+OBJS_DisplayStats() - Display game screen object stuff. Pure drawing, so it
+                      can be repeated between ticks.
  ***************************************************************************/
 void 
 OBJS_DisplayStats(
@@ -592,7 +610,6 @@ OBJS_DisplayStats(
 {
     int item;
     int loop, x, maxloop;
-    static int dpos;
     
     if (p_objs[S_DETECT])
     {
@@ -606,8 +623,6 @@ OBJS_DisplayStats(
         {
             GFX_VLine(dpos + 110, MAP_BOTTOM + 8, 3, 68);
             GFX_VLine(209 - dpos, MAP_BOTTOM + 8, 3, 68);
-            dpos++;
-            dpos %= 50;
         }
     }
     

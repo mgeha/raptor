@@ -65,6 +65,9 @@ typedef struct SHOTS_S
     int starty;                             // PLAYER Y OFFSET;
     SHOT_LIB *lib;
     int cnt;
+    int px;                                 // x, y drawn at the previous tick
+    int py;                                 // ( SHOTS_SavePositions, lerp.h )
+    int has_prev;                           // px, py valid
 }SHOTS;
 
 extern char *lashit[4];
@@ -73,4 +76,6 @@ int SHOTS_PlayerShoot(int type);
 void SHOTS_Clear(void);
 void SHOTS_Think(void);
 void SHOTS_Display(void);
+void SHOTS_SavePositions(void);
+void SHOTS_RemoveLines(void);
 void SHOTS_Init(void);

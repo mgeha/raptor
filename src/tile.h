@@ -34,6 +34,7 @@ void TILE_Explode(TILESPOT *ts, int delay);
 void TILE_DamageAll(void);
 void TILE_CacheLevel(void);
 void TILE_FreeLevel(void);
+void TILE_GetLineAbove(char *dest);
 
 void TILE_Draw(void);
 void TILE_ClipDraw(void);

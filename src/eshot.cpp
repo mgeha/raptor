@@ -13,6 +13,7 @@
 #include "input.h"
 #include "fileids.h"
 #include "entypes.h"
+#include "lerp.h"
 
 #define MAX_ESHOT 80
 
@@ -512,28 +513,69 @@ ESHOT_Display(
 )
 {
     ESHOT *shot;
-    int loop, y;
+    int loop, x, y, y2, ex, ey, cx, cy, ox, oy;
     GFX_PIC *h;
+
+    // Offset of the player from its position at this tick ( interpolated
+    // between ticks, see lerp.h )
+    RAP_GetPlayerDrawCenter(&cx, &cy, &ox, &oy);
     
     for (shot = first_eshot.next; shot !=&last_eshot; shot = shot->next)
     {
         if (shot->type == ES_LASER)
         {
-            for (loop = shot->y; loop < shot->move.y2; loop += 3)
-                GFX_PutSprite(shot->pic, shot->x, loop);
+            // The laser hangs from its enemy; when it hits the player its
+            // end follows the player
+            x = shot->x;
+            y = shot->y;
+            y2 = shot->move.y2;
             
-            GFX_PutSprite(elaspow[shot->curframe - 1], shot->x, shot->y);
+            if (shot->en && shot->en->lib)
+            {
+                ENEMY_GetDrawPos(shot->en, &ex, &ey);
+                x += ex - shot->en->x;
+                y += ey - shot->en->y;
+            }
+
+            if (y2 != 200)
+                y2 += oy;
+
+            for (loop = y; loop < y2; loop += 3)
+                GFX_PutSprite(shot->pic, x, loop);
+
+            GFX_PutSprite(elaspow[shot->curframe - 1], x, y);
             
             h = (GFX_PIC*)lashit[shot->curframe - 1];
             
-            y = shot->move.y2 - 8;
+            y = y2 - 8;
             
             if (y > 0 && y < 200)
             {
-                GFX_PutSprite((char*)h, shot->x - (LE_LONG(h->width) >> 2), y);
+                GFX_PutSprite((char*)h, x - (LE_LONG(h->width) >> 2), y);
             }
         }
+        else if (shot->has_prev)
+            GFX_PutSprite(shot->pic, LERP(shot->px, shot->x), LERP(shot->py, shot->y));
         else
             GFX_PutSprite(shot->pic, shot->x, shot->y);
+    }
+}
+
+/***************************************************************************
+ESHOT_SavePositions () - Keeps the positions drawn this tick for
+                         interpolation in the next one
+ ***************************************************************************/
+void
+ESHOT_SavePositions(
+    void
+)
+{
+    ESHOT *shot;
+
+    for (shot = first_eshot.next; shot != &last_eshot; shot = shot->next)
+    {
+        shot->px = shot->x;
+        shot->py = shot->y;
+        shot->has_prev = 1;
     }
 }

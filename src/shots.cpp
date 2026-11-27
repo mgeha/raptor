@@ -11,6 +11,7 @@
 #include "objects.h"
 #include "fileids.h"
 #include "entypes.h"
+#include "lerp.h"
 
 SHOTS shots[MAX_SHOTS];
 
@@ -1088,6 +1089,11 @@ SHOTS_Think(
             shot->x = shot->move.x - lib->hlx;
             shot->y = shot->move.y;
             
+            // Beam glow frame, advanced once per tick after the first. Not
+            // in the draw code, which can run several times per tick
+            if (shot->has_prev)
+                shot->cnt = (shot->cnt + 1) % 4;
+
             for (enemy = first_enemy.next; &last_enemy != enemy; enemy = enemy->next)
             {
                 if (shot->x > enemy->x && shot->x < enemy->x2 && enemy->y < player_cy && enemy->y > -30)
@@ -1299,9 +1305,13 @@ SHOTS_Display(
     void
 )
 {
-    int loop, x, y;
+    int loop, x, y, sx, sy, cx, cy, ox, oy;
     SHOTS *shot;
     GFX_PIC *h;
+
+    // Player center to draw at, and its offset from the position at this
+    // tick ( interpolated between ticks, see lerp.h )
+    RAP_GetPlayerDrawCenter(&cx, &cy, &ox, &oy);
     
     for (shot = first_shots.next; shot != &last_shots; shot = shot->next)
     {
@@ -1312,38 +1322,80 @@ SHOTS_Display(
             break;
         
         case S_SHOOT:
-            GFX_PutSprite(shot->pic, shot->x, shot->y);
+            if (shot->has_prev)
+                GFX_PutSprite(shot->pic, LERP(shot->px, shot->x), LERP(shot->py, shot->y));
+            else
+                GFX_PutSprite(shot->pic, shot->x, shot->y);
             break;
         
+        // Removed at the start of the next tick ( SHOTS_RemoveLines )
         case S_LINE:
-            GFX_Line(player_cx + 1, player_cy, shot->move.x, shot->move.y, 69);
-            GFX_Line(player_cx - 1, player_cy, shot->move.x, shot->move.y, 69);
-            GFX_Line(player_cx, player_cy, shot->move.x, shot->move.y, 64);
-            shot = SHOTS_Remove(shot);
+            GFX_Line(cx + 1, cy, shot->move.x, shot->move.y, 69);
+            GFX_Line(cx - 1, cy, shot->move.x, shot->move.y, 69);
+            GFX_Line(cx, cy, shot->move.x, shot->move.y, 64);
             break;
         
+        // Beams follow the player
         case S_BEAM:
-            for (loop = shot->move.y2; loop < shot->y; loop += 3)
+            sx = shot->x + ox;
+            sy = shot->y + oy;
+
+            for (loop = shot->move.y2; loop < sy; loop += 3)
             {
-                GFX_PutSprite(shot->pic, shot->x, loop);
+                GFX_PutSprite(shot->pic, sx, loop);
             }
             
             if (shot->lib->type == S_DEATH_RAY)
-                GFX_PutSprite(detpow[shot->cnt], shot->x - 4, shot->y);
+                GFX_PutSprite(detpow[shot->cnt], sx - 4, sy);
             else
-                GFX_PutSprite(laspow[shot->cnt], shot->x, shot->y);
+                GFX_PutSprite(laspow[shot->cnt], sx, sy);
             
             h = (GFX_PIC*)lashit[shot->cnt];
             
-            x = shot->x - (LE_LONG(h->width) >> 2);
+            x = sx - (LE_LONG(h->width) >> 2);
             y = shot->move.y2 - 8;
             
             if (y > 0)
                 GFX_PutSprite((char*)h, x, y);
-            
-            shot->cnt++;
-            shot->cnt = shot->cnt % 4;
             break;
         }
+    }
+}
+
+/***************************************************************************
+SHOTS_SavePositions () - Keeps the positions drawn this tick for
+                         interpolation in the next one
+ ***************************************************************************/
+void
+SHOTS_SavePositions(
+    void
+)
+{
+    SHOTS *shot;
+
+    for (shot = first_shots.next; shot != &last_shots; shot = shot->next)
+    {
+        shot->px = shot->x;
+        shot->py = shot->y;
+        shot->has_prev = 1;
+    }
+}
+
+/***************************************************************************
+SHOTS_RemoveLines () - Removes the laser turret lines drawn in the last
+                       tick. Called at the start of a tick, so the lines
+                       stay visible while the sky is redrawn between ticks.
+ ***************************************************************************/
+void
+SHOTS_RemoveLines(
+    void
+)
+{
+    SHOTS *shot;
+
+    for (shot = first_shots.next; shot != &last_shots; shot = shot->next)
+    {
+        if (shot->lib->beam == S_LINE)
+            shot = SHOTS_Remove(shot);
     }
 }

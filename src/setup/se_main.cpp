@@ -41,7 +41,7 @@ int controltype;
 int musiccard;
 int soundfxcard;
 static int startscreenupdate;
-static int fullscreen, aspect_ratio, txt_fullscreen, vsync, haptic, joy_ipt_MenuNew, sys_midi, winmm_mpu_device, core_dls_synth, core_midi_port, alsaclient, alsaport, setup;
+static int fullscreen, aspect_ratio, txt_fullscreen, vsync, smooth_scroll, haptic, joy_ipt_MenuNew, sys_midi, winmm_mpu_device, core_dls_synth, core_midi_port, alsaclient, alsaport, setup;
 int keymoveup, keymovedown, keymoveleft, keymoveright, keyfire, keyspecial, keymega;
 static char soundfont[128];
 static char* sf;
@@ -190,6 +190,7 @@ void GetSetupSettings(void)
 	txt_fullscreen = SE_INI_GetPreferenceLong("Video", "txt_fullscreen", 0);
 #endif //__ANDROID__
 	vsync = SE_INI_GetPreferenceLong("Video", "vsync", 0);
+	smooth_scroll = SE_INI_GetPreferenceLong("Video", "smooth_scroll", 1);
 	haptic = SE_INI_GetPreferenceLong("Setup", "Haptic", 1);
 	joy_ipt_MenuNew = SE_INI_GetPreferenceLong("Setup", "joy_ipt_MenuNew", 0);
 	sys_midi = SE_INI_GetPreferenceLong("Setup", "sys_midi", 0);
@@ -463,6 +464,7 @@ void SaveSettings(TXT_UNCAST_ARG(widget), void* user_data)
 	SE_INI_PutPreferenceLong("Video", "aspect_ratio_correct", aspect_ratio);              //Save Additional Feature aspect_ratio_correct to SETUP.INI
 	SE_INI_PutPreferenceLong("Video", "txt_fullscreen", txt_fullscreen);                  //Save Additional Feature txt_fullscreen to SETUP.INI
 	SE_INI_PutPreferenceLong("Video", "vsync", vsync);
+	SE_INI_PutPreferenceLong("Video", "smooth_scroll", smooth_scroll);
 }
 /////////////////////////////////////////////////////////Info Window/////////////////////////////////////////////////////////
 void InfoWindow(TXT_UNCAST_ARG(widget), void* user_data)
@@ -499,6 +501,7 @@ void AdditionalFeatures(TXT_UNCAST_ARG(widget), void* user_data)
 	txt_checkbox_t* aspectratiobox;
 	txt_checkbox_t* textmodefullbox;
 	txt_checkbox_t* vsyncbox;
+	txt_checkbox_t* smoothscrollbox;
 
 	txt_checkbox_t* systemmidibox;
 	txt_inputbox_t* winmmmpudevicebox;
@@ -515,6 +518,7 @@ void AdditionalFeatures(TXT_UNCAST_ARG(widget), void* user_data)
 	aspectratiobox = TXT_NewCheckBox("Aspect Ratio", &aspect_ratio);
 	textmodefullbox = TXT_NewCheckBox("Text Mode Fullscreen", &txt_fullscreen);
 	vsyncbox = TXT_NewCheckBox("VSync", &vsync);
+	smoothscrollbox = TXT_NewCheckBox("Smooth Scrolling", &smooth_scroll);
 
 	systemmidibox = TXT_NewCheckBox("System MIDI", &sys_midi);
 	winmmmpudevicebox = TXT_NewIntInputBox(&winmm_mpu_device, 3);
@@ -540,12 +544,14 @@ void AdditionalFeatures(TXT_UNCAST_ARG(widget), void* user_data)
 		fullscreenbox,
 		aspectratiobox,
 		textmodefullbox,
-		vsyncbox, NULL);
+		vsyncbox,
+		smoothscrollbox, NULL);
 
 	TXT_SetHelpLabel(fullscreenbox, "Select Fullscreen Mode On / Off");
 	TXT_SetHelpLabel(aspectratiobox, "Select Aspect Ratio Correction On / Off");
 	TXT_SetHelpLabel(textmodefullbox, "Select Text Mode Fullscreen On / Off");
 	TXT_SetHelpLabel(vsyncbox, "Select VSync (no screen tearing) On / Off");
+	TXT_SetHelpLabel(smoothscrollbox, "Select Smooth Scrolling of the ground On / Off (best with VSync)");
 
 	TXT_AddWidgets(window, TXT_NewSeparator("Audio"),
 		systemmidibox, TXT_NewConditional(&sys_midi, 1,

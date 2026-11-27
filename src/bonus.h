@@ -26,10 +26,14 @@ typedef struct BONUS_S
     int countdown;                    // COUNTDOWN TO REMOVE
     int type;                         // OBJECT TYPE 
     OBJ_LIB *lib;                     // POINTER TO OBJECT LIBRARY
+    int pbx;                          // bx, by drawn at the previous tick
+    int pby;                          // ( BONUS_SavePositions, lerp.h )
+    int has_prev;                     // pbx, pby valid
 }BONUS;
 
 void BONUS_Clear(void);
 void BONUS_Think(void);
 void BONUS_Display(void);
+void BONUS_SavePositions(void);
 void BONUS_Init(void);
 void BONUS_Add(int type, int x, int y);

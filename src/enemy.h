@@ -104,6 +104,9 @@ typedef struct SPRITE_SHIP_S
     int multi;
     int speed;
     int suckagain;
+    int px;                           // x, y drawn at the previous tick
+    int py;                           // ( ENEMY_SavePositions, lerp.h )
+    int has_prev;                     // px, py valid
 }SPRITE_SHIP;
 
 #define E_NUM_DIFF    4
@@ -140,3 +143,5 @@ int ENEMY_GetBaseDamage(void);
 void ENEMY_Think(void);
 void ENEMY_DisplayGround(void);
 void ENEMY_DisplaySky(void);
+void ENEMY_GetDrawPos(SPRITE_SHIP *spt, int *x, int *y);
+void ENEMY_SavePositions(void);

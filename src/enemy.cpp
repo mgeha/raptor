@@ -18,6 +18,7 @@
 #include "input.h"
 #include "fileids.h"
 #include "entypes.h" 
+#include "lerp.h"
 
 #define NORM_SHOOT  -1
 #define START_SHOOT   0
@@ -1027,15 +1028,24 @@ void ENEMY_Think(
             continue;
         }
         
+        // Engine flame flicker, toggled once per tick after the first. Not
+        // in the draw code, which can run several times per tick
+        if (!sprite->groundflag && sprite->has_prev)
+            sprite->eframe ^= 1;
+
         if (LE_LONG(curlib->shadow))
         {
             if (sprite->groundflag)
             {
                 SHADOW_GAdd(sprite->item, sprite->x, sprite->y);
             }
+            else if (sprite->has_prev)
+            {
+                SHADOW_Add(sprite->item, sprite->x, sprite->y, sprite->px, sprite->py);
+            }
             else
             {
-                SHADOW_Add(sprite->item, sprite->x, sprite->y);
+                SHADOW_Add(sprite->item, sprite->x, sprite->y, sprite->x, sprite->y);
             }
         }
         
@@ -1218,7 +1228,7 @@ ENEMY_DisplaySky(
     void
 )
 {
-    int i;
+    int i, x, y;
     SPRITE_SHIP *spt;
     
     for (spt = first_enemy.next; &last_enemy != spt; spt = spt->next)
@@ -1226,14 +1236,56 @@ ENEMY_DisplaySky(
         if (spt->groundflag)
             continue;
         
-        GFX_PutSprite((char*)GLB_GetItem(spt->item), spt->x, spt->y);
+        ENEMY_GetDrawPos(spt, &x, &y);
+
+        GFX_PutSprite((char*)GLB_GetItem(spt->item), x, y);
         
         for (i = 0; i < LE_LONG(spt->lib->numengs); i++)
         {
-            FLAME_Up(spt->x + LE_SHORT(spt->lib->engx[i]), spt->y + LE_SHORT(spt->lib->engy[i]), LE_SHORT(spt->lib->englx[i]), spt->eframe);
+            FLAME_Up(x + LE_SHORT(spt->lib->engx[i]), y + LE_SHORT(spt->lib->engy[i]), LE_SHORT(spt->lib->englx[i]), spt->eframe);
         }
+    }
+}
         
-        spt->eframe ^= 1;
+/***************************************************************************
+ENEMY_GetDrawPos () - Position to draw an enemy at ( interpolated between
+                      ticks, see lerp.h )
+ ***************************************************************************/
+void
+ENEMY_GetDrawPos(
+    SPRITE_SHIP *spt,      // INPUT : enemy
+    int *x,                // OUTPUT: x position
+    int *y                 // OUTPUT: y position
+)
+{
+    if (spt->has_prev)
+    {
+        *x = LERP(spt->px, spt->x);
+        *y = LERP(spt->py, spt->y);
+    }
+    else
+    {
+        *x = spt->x;
+        *y = spt->y;
+    }
+}
+
+/***************************************************************************
+ENEMY_SavePositions () - Keeps the positions drawn this tick for
+                         interpolation in the next one
+ ***************************************************************************/
+void
+ENEMY_SavePositions(
+    void
+)
+{
+    SPRITE_SHIP *spt;
+
+    for (spt = first_enemy.next; &last_enemy != spt; spt = spt->next)
+    {
+        spt->px = spt->x;
+        spt->py = spt->y;
+        spt->has_prev = 1;
     }
 }
 

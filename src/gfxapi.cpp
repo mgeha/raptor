@@ -34,6 +34,10 @@ void (*framehook)(void (*call)(void));
 static int timer_init = 0;
 
 int retraceflag = 1;
+
+// When set, GFX_PutSprite and GFX_Line draw nothing, so only the shading
+// ( lighting ) of a draw pass ends up in the buffer ( RAP_RenderFrame )
+int gfx_shade_only = 0;
 int fontspacing = 1;
 
 int G3D_x;                        // input: x position
@@ -56,6 +60,8 @@ void GFX_InitTimer(void)
 
 #define GFX_RATE 70
 
+static int accm;                  // fraction of the next frame, in 1/1000
+
 /***************************************************************************
 GFX_UpdateTimer () - 
  ***************************************************************************/
@@ -68,7 +74,6 @@ GFX_UpdateTimer(
         return;
     
     static int last;
-    static int accm;
     int now = SDL_GetTicks();
     
     if (last == 0)
@@ -110,6 +115,20 @@ GFX_GetFrameCount(
     GFX_UpdateTimer();
     
     return framecount;
+}
+
+/***************************************************************************
+GFX_GetFrameTime () - Frame count including the fraction of the current
+                      frame ( same clock as GFX_GetFrameCount )
+ ***************************************************************************/
+double
+GFX_GetFrameTime(
+    void
+)
+{
+    GFX_UpdateTimer();
+
+    return framecount + accm / 1000.0;
 }
 
 /***************************************************************************
@@ -805,6 +824,7 @@ GFX_VShadeLine(
     while (ly--)
     {
         *outbuf = cur_table[(uint8_t)*outbuf];
+        GFX_MarkCoverage(outbuf, 1, true);
         outbuf += SCREENWIDTH;
     }
 }
@@ -936,6 +956,7 @@ GFX_ColorBox(
         while (ly--)
         {
             memset(outbuf, color, lx);
+            GFX_MarkCoverage(outbuf, lx);
             outbuf += SCREENWIDTH;
         }
     }
@@ -971,11 +992,15 @@ GFX_HLine(
         for (loop = 0; loop < lx; loop++)
         {
             *outbuf ^= (color + 255);
+            GFX_MarkCoverage(outbuf, 1);
             outbuf++;
         }
     }
     else
+    {
         memset(outbuf, color, lx);
+        GFX_MarkCoverage(outbuf, lx);
+    }
 }
 
 /*************************************************************************
@@ -1007,6 +1032,7 @@ GFX_VLine(
         while (ly--)
         {
             *outbuf ^= (color + 255);
+            GFX_MarkCoverage(outbuf, 1);
             outbuf += SCREENWIDTH;
         }
     }
@@ -1015,6 +1041,7 @@ GFX_VLine(
         while (ly--)
         {
             *outbuf = color;
+            GFX_MarkCoverage(outbuf, 1);
             outbuf += SCREENWIDTH;
         }
     }
@@ -1037,6 +1064,9 @@ GFX_Line(
     int dely = y2 - y;
     int delx = x2 - x;
     int err, maxloop;
+
+    if (gfx_shade_only)
+        return;
     
     if (delx < 0)
     {
@@ -1067,6 +1097,7 @@ GFX_Line(
             if (x >= 0 && x < 320 && y >= 0 && y < 200)
             {
                 displaybuffer[x + ylookup[y]] = color;
+                GFX_MarkCoverage(displaybuffer + x + ylookup[y], 1);
             }
             maxloop--;
             err += dely;
@@ -1083,9 +1114,10 @@ GFX_Line(
     {
         while (maxloop)
         {
-            if (x >= 0 && x <= 320 && y >= 0 && y < 200)
+            if (x >= 0 && x < SCREENWIDTH && y >= 0 && y < SCREENHEIGHT)
             {
                 displaybuffer[x + ylookup[y]] = color;
+                GFX_MarkCoverage(displaybuffer + x + ylookup[y], 1);
             }
             maxloop--;
             err += delx;
@@ -1438,6 +1470,9 @@ GFX_PutSprite(
     int lx = LE_LONG(h->width);
     int ly = LE_LONG(h->height);
     
+    if (gfx_shade_only)
+        return;
+
     rval = GFX_ClipLines(NULL, &ox, &oy, &lx, &ly);
     
     if (!rval) 
@@ -1473,7 +1508,10 @@ GFX_PutSprite(
             outline = inmem;
 
             if (GFX_ClipLines(&outline, &ox, &oy, &lx, &ly))
+            {
                 memcpy(displaybuffer + ox + ylookup[oy], outline, lx);
+                GFX_MarkCoverage(displaybuffer + ox + ylookup[oy], lx);
+            }
 
             inmem += LE_LONG(ah->length);
 

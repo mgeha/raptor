@@ -171,5 +171,6 @@ int MoveSobj(MOVEOBJ *cur, int speed);
 void RAP_FreeMap(void);
 void RAP_LoadMap(void);
 int Do_Game(void);
+void RAP_GetPlayerDrawCenter(int *cx, int *cy, int *ox, int *oy);
 int RAP_LoadWin(void);
 void ShutDown(int errcode);

@@ -45,10 +45,14 @@ typedef struct ESHOT_S
     int type;
     SPRITE_SHIP *en;
     int gun_num;
+    int px;                                  // x, y drawn at the previous tick
+    int py;                                  // ( ESHOT_SavePositions, lerp.h )
+    int has_prev;                            // px, py valid
 }ESHOT;
 
 void ESHOT_Shoot(SPRITE_SHIP *enemy, int gun_num);
 void ESHOT_Clear(void);
 void ESHOT_Think(void);
 void ESHOT_Display(void);
+void ESHOT_SavePositions(void);
 void ESHOT_Init(void);

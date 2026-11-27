@@ -462,6 +462,55 @@ TILE_Display(
 }
 
 /***************************************************************************
+TILE_GetLineAbove () - Gets the tile line just above the screen ( y = -1 )
+                       for the tiles placed by the last TILE_Think. Used to
+                       fill the gap when the ground is shifted down by a
+                       fraction of a pixel between ticks.
+ ***************************************************************************/
+void
+TILE_GetLineAbove(
+    char *dest             // OUTPUT: SCREENWIDTH bytes
+)
+{
+    TILESPOT *ts;
+    char *pic;
+    int col, row, mapspot;
+
+    // Fallback ( top of the map ): repeat the top line of the screen
+    memcpy(dest, displaybuffer, SCREENWIDTH);
+
+    for (col = 0; col < MAP_COLS; col++)
+    {
+        pic = NULL;
+
+        // tspots are laid out row by row, top row first ( TILE_Think )
+        for (row = 0; row < MAP_ONSCREEN; row++)
+        {
+            ts = &tspots[row * MAP_COLS + col];
+
+            if (ts->y < 0 && ts->y + MAP_BLOCKSIZE > 0)
+            {
+                pic = GLB_GetItem(ts->item) + 20 + (-1 - ts->y) * MAP_BLOCKSIZE;
+                break;
+            }
+        }
+
+        // Top row starts exactly at y = 0: use the last line of the map
+        // row above it
+        if (!pic && tspots[col].y == 0)
+        {
+            mapspot = tspots[col].mapspot - MAP_COLS;
+
+            if (mapspot >= 0)
+                pic = GLB_GetItem(titems[mapspot]) + 20 + (MAP_BLOCKSIZE - 1) * MAP_BLOCKSIZE;
+        }
+
+        if (pic)
+            memcpy(dest + MAP_LEFT + col * MAP_BLOCKSIZE, pic, MAP_BLOCKSIZE);
+    }
+}
+
+/***************************************************************************
 TILE_IsHit () - Checks to see if a shot hits an explodable tile
  ***************************************************************************/
 int                        // RETURNS : TRUE = Tile Hit

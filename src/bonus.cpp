@@ -8,6 +8,7 @@
 #include "fx.h"
 #include "fileids.h"
 #include "entypes.h"
+#include "lerp.h"
 
 BONUS bons[MAX_BONUS];
 BONUS first_bonus, last_bonus;
@@ -264,16 +265,49 @@ BONUS_Display(
 )
 {
     BONUS *cur;
+    int x, y, gx, gy;
     
     for (cur = first_bonus.next; &last_bonus != cur; cur = cur->next)
     {
+        // Interpolated between ticks ( lerp.h ); the glow keeps its offset
+        x = cur->bx;
+        y = cur->by;
+
+        if (cur->has_prev)
+        {
+            x = LERP(cur->pbx, cur->bx);
+            y = LERP(cur->pby, cur->by);
+        }
+
+        gx = cur->gx + x - cur->bx;
+        gy = cur->gy + y - cur->by;
+
         if (!cur->dflag)
         {
-            GFX_PutSprite((char*)GLB_GetItem(cur->item), cur->bx, cur->by);
-            GFX_ShadeShape(LIGHT, (char*)GLB_GetItem(glow[cur->curglow]), cur->gx, cur->gy);
+            GFX_PutSprite((char*)GLB_GetItem(cur->item), x, y);
+            GFX_ShadeShape(LIGHT, (char*)GLB_GetItem(glow[cur->curglow]), gx, gy);
         }
         else
-            GFX_PutSprite((char*)GLB_GetItem(FILE10f_N$_PIC), cur->bx, cur->by);
+            GFX_PutSprite((char*)GLB_GetItem(FILE10f_N$_PIC), x, y);
+    }
+}
+
+/***************************************************************************
+BONUS_SavePositions () - Keeps the positions drawn this tick for
+                         interpolation in the next one
+ ***************************************************************************/
+void
+BONUS_SavePositions(
+    void
+)
+{
+    BONUS *cur;
+
+    for (cur = first_bonus.next; &last_bonus != cur; cur = cur->next)
+    {
+        cur->pbx = cur->bx;
+        cur->pby = cur->by;
+        cur->has_prev = 1;
     }
 }
 

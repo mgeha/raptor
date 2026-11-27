@@ -1,10 +1,12 @@
 #include <stdint.h>
+#include <math.h>
 #include "common.h"
 #include "gfxapi.h"
 #include "rap.h"
 #include "windows.h"
 #include "glbapi.h"
 #include "entypes.h"
+#include "lerp.h"
 
 char sdtablemem[516];
 char *sdtable;
@@ -14,6 +16,8 @@ typedef struct
     int item;
     int x;
     int y;
+    int px;                // caster position at the previous tick ( lerp.h )
+    int py;
 }SHADOW;
 
 #define MAX_SHADOWS 50
@@ -146,7 +150,9 @@ void
 SHADOW_Add(
     int item,               // INPUT : GLB item
     int x,                  // INPUT : x position
-    int y                   // INPUT : y position
+    int y,                  // INPUT : y position
+    int px,                 // INPUT : x position at the previous tick
+    int py                  // INPUT : y position at the previous tick
 )
 {
     SHADOW *cur;
@@ -157,6 +163,8 @@ SHADOW_Add(
         cur->item = item;
         cur->x = x;
         cur->y = y;
+        cur->px = px;
+        cur->py = py;
         
         num_shadows++;
     }
@@ -186,28 +194,31 @@ SHADOW_GAdd(
 }
 
 /***************************************************************************
-SHADOW_DisplaySky () - Display Sky Shadows
+SHADOW_DisplaySky () - Display Sky Shadows. Can be called more than once
+                       per tick; the list is reset at the start of a tick.
  ***************************************************************************/
 void 
 SHADOW_DisplaySky(
-    void
+    float yshift           // INPUT : how far the ground buffer drawn into
+                           //         gets shifted down when shown
 )
 {
     char *pic;
     SHADOW *cur;
-    cur = shads;
+    int loop;
     
     if (opt_detail < 1)
         return;
     
-    while (--num_shadows != -1)
+    for (loop = 0, cur = shads; loop < num_shadows; loop++, cur++)
     {
         pic = GLB_GetItem(cur->item);
-        SHADOW_Draw(pic, cur->x, cur->y);
-        cur++;
+
+        // Compensate the shift, so the shadow stays with its caster and
+        // doesn't step back when the next tick's ground replaces this one
+        SHADOW_Draw(pic, LERP(cur->px, cur->x),
+                    (int)floorf(LERPF(cur->py, cur->y) - yshift + 0.5f));
     }
-    
-    num_shadows = 0;
 }
 
 /***************************************************************************
@@ -220,17 +231,14 @@ SHADOW_DisplayGround(
 {
     char *pic;
     SHADOW *cur;
-    cur = gshads;
+    int loop;
     
     if (opt_detail < 1)
         return;
     
-    while (--num_gshadows != -1)
+    for (loop = 0, cur = gshads; loop < num_gshadows; loop++, cur++)
     {
         pic = GLB_GetItem(cur->item);
         GFX_ShadeShape(DARK, (char*)pic, cur->x, cur->y);
-        cur++;
     }
-    
-    num_gshadows = 0;
 }

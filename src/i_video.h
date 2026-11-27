@@ -43,6 +43,13 @@ extern pixel_t *I_VideoBuffer;
 void I_InitGraphics(uint8_t *pal);
 void I_ShutdownGraphics(void);
 void I_FinishUpdate (void);
+void I_SetGroundLayer(const uint8_t *ground, const uint8_t *light,
+                      const uint8_t *coverage,
+                      int x0, int x1, int scroll);
+void I_SetGroundShift(float alpha);
+bool I_LayersAvailable(void);
+bool I_LayersActive(void);
+bool I_PresentDue(void);
 void I_GetEvent(void);
 void I_Idle(void);
 void I_SetPalette(uint8_t *doompalette, int start = 0);
