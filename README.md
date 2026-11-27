@@ -1,6 +1,21 @@
 # Raptor
 Based on the reverse-engineered codebase from Raptor Call Of The Shadows by nukeykt
 
+## About this fork
+This is a fork of [skynettx/raptor](https://github.com/skynettx/raptor). It changes:
+
+- **Smooth scrolling.** The game still runs at its original 23 updates per second, but the ground, ships,
+  shots and effects are interpolated between them, so the picture moves smoothly on 60 Hz and faster displays.
+  Where the renderer supports it, sprites are drawn on the GPU at sub-pixel positions.
+- **VSync** as an option in the setup.
+- **Lower CPU load.** Wait loops sleep instead of spinning.
+- **Steadier system MIDI.** Windows Multimedia, ALSA and CoreMIDI music is sequenced on its own thread.
+- **Two new store weapons:** MINI-GUN MK II and LASER TURRET MK II. The original weapons keep their balance,
+  and existing pilot saves still load. A pilot who owns a MK II weapon should not be loaded in upstream builds.
+- Regression tests, a sanitizer build and CI for Linux, Windows and macOS.
+
+There are no release builds of this fork yet; build it from source as described under [Build](#build).
+
 ## Media
 Click on the thumbnail to watch some videos showing the project in action  
 
@@ -9,18 +24,14 @@ Click on the thumbnail to watch some videos showing the project in action
 Original Raptor Call Of The Shadows author Scott Host is working on a new modernized version of the classic called Raptor Remixed. If you are a Raptor fan it would be cool if you would support the project on Kickstarter. For more information visit [www.mking.com](https://www.mking.com)
 
 ## Quick start
-Release builds are available for Windows, macOS and Android.
-To download the latest release build for your platform, click [Download](https://github.com/skynettx/raptor/releases/latest).
-Then install the downloaded release build on your system by following the instructions of the installer.
-You then need to obtain the assets (GLB files) of the shareware or full version 1.2 or higher yourself and copy them into the installation directory or the external system specific directory.
-That's it now Raptor is ready to play.
-For those who want to build themselves or who want more configuration information, continue below otherwise you're done here.
+Build Raptor as described under [Build](#build) and copy it to a directory of your choice (see [Installing](#installing)).
+You then need to obtain the assets (GLB files) of the shareware or full version 1.2 or higher yourself and copy them into that directory or the external system specific directory.
+Upstream release builds for Windows, macOS and Android, without the changes of this fork, are available [here](https://github.com/skynettx/raptor/releases/latest).
 
 ## Installing
 You need the original assets (GLB files) from Raptor Call Of The Shadows shareware or full version 1.2 or higher.
 Important: No older versions before 1.2 are compatible! You have to take care of these files yourself.  
 The assets can be loaded from the current working directory (Raptor directory) or from the external system specific directory.
-**Please note that the release build version 0.8.0 does not support the external system specific directory and manages all assets, config and save files in the current working directory.**
 The external system specific directories are the following:
 ```
  Windows: Users\Username\AppData\Roaming\Raptor\  
@@ -30,9 +41,10 @@ The external system specific directories are the following:
 ```
 The config file `SETUP.INI` and the save files are also loaded and saved in these folders.
 On other systems that are not officially supported, the Raptor directory is used for loading and saving the config file and the save files.  
-Copy the `raptor.exe` (Windows) or `raptor` (Linux or macOS) from build directory to Raptor directory. 
-Under Windows copy the file `SDL.dll` from `include\SDL2-devel-2.28.2-VC\SDL2-2.28.2\lib\x86\` for 32 bit installation or for 64 bit installation from 
-`include\SDL2-devel-2.28.2-VC\SDL2-2.28.2\lib\x64\` to Raptor directory.
+Copy the `raptor.exe` (Windows) or `raptor` (Linux or macOS) from the `bin` folder of the build directory to Raptor directory. 
+Under Windows also copy `SDL2.dll` to Raptor directory. For Visual Studio builds it is in `include\SDL2-devel-2.28.2-VC\SDL2-2.28.2\lib\x86\` (32 bit)
+or `lib\x64\` (64 bit), for MinGW builds in `include\SDL2-devel-2.28.2-mingw\SDL2-2.28.2\i686-w64-mingw32\bin\` (32 bit)
+or `x86_64-w64-mingw32\bin\` (64 bit).
 Under Linux install lib-sdl2 from the packagemanager of your respective distro. When you use macOS install lib-sdl2 from dmg or from a packagemanager like brew etc. 
 On an Android device, the APK can be installed via your preferred file manager.
 ### Shareware
@@ -54,7 +66,7 @@ FILE0004.GLB
 Raptor has a built-in setup that can be used for configuration at startup.
 If you do not run the setup on the first start, a default configuration under Windows, Linux, macOS and Android is applied.
 Alternatively, `SETUP.INI` can also be edited manually as follows.
-Copy the `SETUP(ADLIB).INI` or the `SETUP(MIDI).INI` (MIDI is currently not supported on Android) file from build directory to external system specific directory (Windows, Linux, macOS and Android) or Raptor directory (only systems that are not officially supported) and rename it to `SETUP.INI`.  
+Copy the `SETUP(ADLIB).INI` or the `SETUP(MIDI).INI` (MIDI is currently not supported on Android) file from the root of the repository to external system specific directory (Windows, Linux, macOS and Android) or Raptor directory (only systems that are not officially supported) and rename it to `SETUP.INI`.  
 For MIDI support via TinySoundFont (currently not supported on Android), you need a GM-compatible soundfont in SF2 format, e.g., FluidR3_GM.sf2.
 You can specify the path to the soundfont in the `SETUP.INI` file:  
 `SoundFont=SoundFont.sf2`  
@@ -87,13 +99,23 @@ You can set the CoreMIDI port under the [Setup] section in the `SETUP.INI` file 
 To display the text mode ending screen after the game quits in fullscreen mode set under the [Video] section in the `SETUP.INI` file:  
 `txt_fullscreen=0`  
 `txt_fullscreen=1`  
+To sync the output to the display refresh (VSync) set under the [Video] section in the `SETUP.INI` file:  
+`vsync=0`  
+`vsync=1`  
+Smooth scrolling (on by default, works best with VSync) can be switched off or on under the [Video] section in the `SETUP.INI` file:  
+`smooth_scroll=0`  
+`smooth_scroll=1`  
+Both can also be set in the built-in setup under Additional Features.
+With smooth scrolling, sprites are drawn on the GPU at sub-pixel positions. Renderers without the needed blend modes
+(e.g. the software renderer) fall back to whole-pixel sprites. To always use the fallback, set under the [Video] section in the `SETUP.INI` file:  
+`smooth_sprites=0`  
 To disable or enable the display of the setup at startup set under the [Setup] section in the `SETUP.INI` file:  
 `setup_menu=0`  
 `setup_menu=1`  
 
 ## Build
 The project supports the compilers msvc, gcc and clang.  
-When you have installed git on your system you can clone the repository by type in `git clone https://github.com/skynettx/raptor.git`.
+When you have installed git on your system you can clone the repository by type in `git clone https://github.com/mgeha/raptor.git`.
 The following steps apply to Windows, Linux, and macOS. For Android, please continue reading in the Android section.
 CMake is required to generate project files or makefiles.
 In the root of the repository type:
@@ -108,26 +130,23 @@ Subsequently, a project file of your choice or a makefile can be generated using
 A project file for Visual Studio 2022 is created as follows:
 ```
 # 32 bit
-cmake -G "Visual Studio 17" -DCMAKE_BUILD_TYPE=Release -A Win32 ..
+cmake -G "Visual Studio 17 2022" -A Win32 ..
 # or 64 bit
-cmake -G "Visual Studio 17" -DCMAKE_BUILD_TYPE=Release -A x64 ..
+cmake -G "Visual Studio 17 2022" -A x64 ..
 ```
-A project file for CodeBlocks:
+Build it in Visual Studio, or on the command line with (Visual Studio ignores `CMAKE_BUILD_TYPE`):
 ```
-cmake -G "CodeBlocks - Unix Makefiles" -DCMAKE_BUILD_TYPE=Release ..
+cmake --build . --config Release
 ```
-Or a makefile:
+With MinGW-w64 (GCC), a makefile is created and built as follows:
 ```
-cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release ..
+cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release ..
+cmake --build .
 ```
-The project can then be built using your preferred IDE or Make.
-If you build using Make, type:
-```
-make
-```
+The MinGW build links the GCC runtime statically, so `SDL2.dll` is the only DLL it needs.
 
 ### Linux
-Please remember to install the required dependencies lib-sdl2. In some distros there is an extra libsdl2-dev package like Debian or Ubuntu.  
+Please remember to install the required dependencies SDL2 and ALSA. On Debian or Ubuntu these are the packages `libsdl2-dev` and `libasound2-dev`.  
 To build for the native system architecture, type the following:
 ```
 cmake -DCMAKE_BUILD_TYPE=Release ..
@@ -152,6 +171,18 @@ Alternatively, an Xcode project file can also be created:
 ```
 cmake -G "Xcode" -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_BUILD_TYPE=Release ..
 ```
+
+### Tests
+Desktop builds include regression tests for sprite drawing, the GPU sprite renderer and the music thread.
+They use synthetic data and need no GLB files, soundfonts or MIDI devices. After building, run from the repository root:
+```
+ctest --test-dir build --output-on-failure
+# Visual Studio builds:
+ctest --test-dir build -C Release --output-on-failure
+```
+The GPU test is skipped if no suitable renderer is available; set `RAPTOR_REQUIRE_GPU_TEST=1` to make it fail instead.
+`-DBUILD_TESTING=OFF` leaves the tests out. With GCC or Clang, `-DRAPTOR_SANITIZE=ON` builds with
+AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ### Android
 Make sure CMake is installed in your Android Studio environment.
