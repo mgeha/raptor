@@ -476,8 +476,12 @@ MUS_DeInit(
     void
 )
 {
+    SND_Lock();
     if (!music_init)
+    {
+        SND_Unlock();
         return;
+    }
     
     for (int i = 0; i < 16; i++)
     {
@@ -493,6 +497,7 @@ MUS_DeInit(
         music_device->DeInit();
     
     music_device = NULL;
+    SND_Unlock();
 }
 
 /***************************************************************************
@@ -581,10 +586,11 @@ MUS_SongPlaying(
     void
 )
 {
-    if (!music_init)
-        return 0;
-    
-    return music_active;
+    // Exclude both the MIDI poll thread and the audio callback.
+    SND_Lock();
+    int playing = music_init && music_active;
+    SND_Unlock();
+    return playing;
 }
 
 /***************************************************************************
@@ -644,14 +650,16 @@ MUS_SetVolume(
     if (music_currentvol == volume)
         return;
 
+    SND_Lock();
     music_currentvol = volume;
+    SND_Unlock();
 }
 
 /***************************************************************************
-MUS_Poll() -
+MUS_PollDevices() - Sequences devices that are not mixed in the audio callback
  ***************************************************************************/
-void 
-MUS_Poll(
+static void
+MUS_PollDevices(
     void
 )
 {
@@ -680,4 +688,119 @@ MUS_Poll(
         }
         music_timer++;
     }
+}
+
+/*
+ * System MIDI devices (Windows MM, ALSA, CoreMIDI) are not mixed in the audio
+ * callback, so their events must be sent on time from somewhere. A dedicated
+ * thread does this, independent of how often the main loop runs.
+ * poll_mutex protects the sequencer state against the main thread;
+ * SND_Lock() takes it too.
+ */
+static SDL_Thread *poll_thread;
+static SDL_mutex *poll_mutex;
+static SDL_atomic_t poll_quit;
+
+static int
+MUS_PollThread(
+    void *unused
+)
+{
+    SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+
+    while (!SDL_AtomicGet(&poll_quit))
+    {
+        SDL_LockMutex(poll_mutex);
+        MUS_PollDevices();
+        SDL_UnlockMutex(poll_mutex);
+        SDL_Delay(1);
+    }
+
+    return 0;
+}
+
+/***************************************************************************
+MUS_StartPollThread() - Starts the sequencer thread if a device needs it
+ ***************************************************************************/
+void
+MUS_StartPollThread(
+    void
+)
+{
+    int needed = (music_init && music_device && !music_device->Mix) || GSS_NeedsPoll();
+
+    if (poll_thread || !needed)
+        return;
+
+    if (!poll_mutex && (poll_mutex = SDL_CreateMutex()) == NULL)
+        return;
+
+    SDL_AtomicSet(&poll_quit, 0);
+    poll_thread = SDL_CreateThread(MUS_PollThread, "music", NULL);
+
+    // the game leaves via exit() from many places; stop the thread
+    // before the MIDI devices and statics are torn down
+    static int registered;
+    if (poll_thread && !registered)
+    {
+        atexit(MUS_StopPollThread);
+        registered = 1;
+    }
+}
+
+/***************************************************************************
+MUS_StopPollThread() - Stops the sequencer thread
+ ***************************************************************************/
+void
+MUS_StopPollThread(
+    void
+)
+{
+    if (!poll_thread)
+        return;
+
+    SDL_AtomicSet(&poll_quit, 1);
+
+    // exit() called on the thread itself ( a device error ): it can't
+    // wait for itself, and it ends with the process anyway
+    if (SDL_ThreadID() == SDL_GetThreadID(poll_thread))
+        return;
+
+    SDL_WaitThread(poll_thread, NULL);
+    poll_thread = NULL;
+}
+
+/***************************************************************************
+MUS_LockPoll() / MUS_UnlockPoll() - Excludes the sequencer thread
+ ***************************************************************************/
+void
+MUS_LockPoll(
+    void
+)
+{
+    if (poll_mutex)
+        SDL_LockMutex(poll_mutex);
+}
+
+void
+MUS_UnlockPoll(
+    void
+)
+{
+    if (poll_mutex)
+        SDL_UnlockMutex(poll_mutex);
+}
+
+/***************************************************************************
+MUS_Poll() - Called from the main loop; does the work only without a thread
+ ***************************************************************************/
+void
+MUS_Poll(
+    void
+)
+{
+    if (poll_thread)
+        return;
+
+    MUS_PollDevices();
 }

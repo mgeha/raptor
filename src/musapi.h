@@ -26,4 +26,8 @@ void MUS_StopSong(int fadeout);
 int MUS_SongPlaying(void);
 void MUS_Mix(int16_t *stream, int len);
 void MUS_Poll(void);
+void MUS_StartPollThread(void);
+void MUS_StopPollThread(void);
+void MUS_LockPoll(void);
+void MUS_UnlockPoll(void);
 void MUS_SetVolume(int volume);

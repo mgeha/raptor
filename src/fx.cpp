@@ -209,6 +209,7 @@ SND_InitSound(
     if (fx_card == M_ADLIB || fx_card == M_WAVE || fx_card == M_CANVAS || fx_card == M_GMIDI)
         GSS_Init(fx_card, 0);
 
+    MUS_StartPollThread();
     SDL_PauseAudioDevice(fx_dev, 0);
 
     fx_init = 1;
@@ -226,6 +227,7 @@ void SND_DeInit(
     if (!fx_init)
         return;
 
+    MUS_StopPollThread();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
     fx_init = 0;
 }
@@ -1107,7 +1109,10 @@ SND_Lock(
 )
 {
     if (!lockcount)
+    {
+        MUS_LockPoll();
         SDL_LockAudioDevice(fx_dev);
+    }
     
     lockcount++;
 }
@@ -1123,5 +1128,8 @@ SND_Unlock(
     lockcount--;
     
     if (!lockcount)
+    {
         SDL_UnlockAudioDevice(fx_dev);
+        MUS_UnlockPoll();
+    }
 }

@@ -47,6 +47,26 @@ check_snd(
 }
 
 /***************************************************************************
+check_send() - Error handling for sending events. These run on the music
+               thread, which must not exit() the game, so a lost synth only
+               silences the music. Reports the first error.
+ ***************************************************************************/
+static void
+check_send(
+	const char* operation,
+	int err
+)
+{
+	static int reported;
+
+	if (err < 0 && !reported)
+	{
+		fprintf(stderr, "Cannot %s - %s\n", operation, snd_strerror(err));
+		reported = 1;
+	}
+}
+
+/***************************************************************************
 ALSA_Init() - 
  ***************************************************************************/
 int 
@@ -158,7 +178,7 @@ KeyOffEvent(
 	
 	snd_seq_ev_set_noteoff(&ev, MPU_MapChannel(chan), key, 0);
 	err = snd_seq_event_output_direct(seq, &ev);
-	check_snd("KeyOffEvent", err);
+	check_send("KeyOffEvent", err);
 }
 
 /***************************************************************************
@@ -175,7 +195,7 @@ KeyOnEvent(
 	
 	snd_seq_ev_set_noteon(&ev, MPU_MapChannel(chan), key, volume);
 	err = snd_seq_event_output_direct(seq, &ev);
-	check_snd("KeyOnEvent", err);
+	check_send("KeyOnEvent", err);
 }
 
 /***************************************************************************
@@ -191,7 +211,7 @@ ProgramEvent(
 	
 	snd_seq_ev_set_pgmchange(&ev, MPU_MapChannel(chan), param);
 	err = snd_seq_event_output_direct(seq, &ev);
-	check_snd("ProgramEvent", err);
+	check_send("ProgramEvent", err);
 }
 
 /***************************************************************************
@@ -207,7 +227,7 @@ PitchBendEvent(
 	
 	snd_seq_ev_set_pitchbend(&ev, MPU_MapChannel(chan), bend);
 	err = snd_seq_event_output_direct(seq, &ev);
-	check_snd("PitchBendEvent", err);
+	check_send("PitchBendEvent", err);
 }
 
 /***************************************************************************
@@ -223,7 +243,7 @@ AllNotesOffEvent(
 	
 	snd_seq_ev_set_pgmchange(&ev, chan, param);
 	err = snd_seq_event_output_direct(seq, &ev);
-	check_snd("AllNotesOffEvent", err);
+	check_send("AllNotesOffEvent", err);
 }
 
 /***************************************************************************
@@ -243,7 +263,7 @@ ControllerEvent(
 	
 	snd_seq_ev_set_controller(&ev, MPU_MapChannel(chan), event_map[controller], param);
 	err = snd_seq_event_output_direct(seq, &ev);
-	check_snd("ControllerEvent", err);
+	check_send("ControllerEvent", err);
 }
 
 musdevice_t mus_device_alsa = {

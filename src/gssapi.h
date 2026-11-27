@@ -25,6 +25,7 @@ void GSS_Init(int device, int option);
 void GSS_DeInit(void);
 void GSS_Mix(int16_t *stream, int len);
 void GSS_Poll(void);
+int GSS_NeedsPoll(void);
 int GSS_PlayPatch(void *gss, int sep, int pitch, int volume, int priority);
 void GSS_StopPatch(int handle);
 int GSS_PatchIsPlaying(int handle);
