@@ -626,6 +626,7 @@ store_exit:
     SND_Patch(FX_DOOR, 127);
     while (IMS_IsAck())
     {
+        I_Idle();
     }
     g_button_flag = 1;
     

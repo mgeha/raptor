@@ -63,9 +63,7 @@ SaveRead8(
     void
 )
 {
-    unsigned char data = -1;
-
-    memcpy(&data, &savebuffer[srwpos++], 1);
+    unsigned char data = (unsigned char)savebuffer[srwpos++];
 
     return data;
 }
@@ -78,7 +76,7 @@ SaveWrite8(
     unsigned char data
 )
 {
-    memcpy(&savebuffer[srwpos++], &data, 1);
+    savebuffer[srwpos++] = (char)data;
 }
 
 /***************************************************************************
@@ -1098,6 +1096,7 @@ RAP_WriteDefaultSetup(
     INI_PutPreferenceLong("Video", "aspect_ratio_correct", 1);
     INI_PutPreferenceLong("Video", "txt_fullscreen", 0);
 #endif //__ANDROID__
+    INI_PutPreferenceLong("Video", "vsync", 0);
 }
 
 /***************************************************************************

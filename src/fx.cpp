@@ -1047,7 +1047,7 @@ SND_PlaySong(
         {
             while (MUS_SongPlaying())
             {
-                I_GetEvent();
+                I_Idle();
             }
         }
         
@@ -1089,7 +1089,7 @@ SND_FadeOutSong(
         
         while (MUS_SongPlaying())
         {
-            I_GetEvent();
+            I_Idle();
         }
         
         GLB_UnlockItem(music_song);

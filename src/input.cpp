@@ -52,7 +52,7 @@ IPT_GetButtons(
     if (now - lasttick < 1000 / 26)
         return;
     
-    lasttick += 1000 / 26;
+    lasttick = now;
     
     if (!ipt_start)
         return;
@@ -201,9 +201,11 @@ IPT_GetKeyBoard(
     void
 )
 {
-    if (KBD_Key(k_Left) || KBD_Key(k_Right))
+    int key_left = KBD_Key(k_Left);
+    int key_right = KBD_Key(k_Right);
+    if (key_left || key_right)
     {
-        if (KBD_Key(k_Left))
+        if (key_left)
         {
             if (g_addx >= 0)
                 g_addx = -1;
@@ -211,7 +213,7 @@ IPT_GetKeyBoard(
             if (-g_addx > MAX_ADDX)
                 g_addx = -MAX_ADDX;
         }
-        else if (KBD_Key(k_Right))
+        else if (key_right)
         {
             if (g_addx <= 0)
                 g_addx = 1;
@@ -226,9 +228,11 @@ IPT_GetKeyBoard(
             g_addx /= 2;
     }
     
-    if (KBD_Key(k_Up) || KBD_Key(k_Down))
+    int key_up = KBD_Key(k_Up);
+    int key_down = KBD_Key(k_Down);
+    if (key_up || key_down)
     {
-        if (KBD_Key(k_Up))
+        if (key_up)
         {
             if (g_addy >= 0)
                 g_addy = -1;
@@ -236,7 +240,7 @@ IPT_GetKeyBoard(
             if (-g_addy > MAX_ADDY)
                 g_addy = -MAX_ADDY;
         }
-        else if (KBD_Key(k_Down))
+        else if (key_down)
         {
             if (g_addy <= 0)
                 g_addy = 1;

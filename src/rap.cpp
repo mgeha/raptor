@@ -908,6 +908,7 @@ Do_Game(
         {
             while (IMS_IsAck())
             {
+                I_Idle();
             }
             SWD_SetClearFlag(0);
             RAP_ClearSides();
@@ -930,6 +931,7 @@ Do_Game(
         {
             while (IMS_IsAck())
             {
+                I_Idle();
             }
             debugflag ^= 1;
         }
@@ -1112,9 +1114,7 @@ Do_Game(
         
         RAP_DisplayStats();
         
-        while (GFX_GetFrameCount() - local_cnt < 3)
-        {
-        }
+        GFX_WaitFrames(local_cnt, 3);
         
         local_cnt = GFX_GetFrameCount();
         
@@ -1481,7 +1481,7 @@ main(
     if (reg_flag)
     {
         tptr = GLB_GetItem(FILE000_ATENTION_TXT);
-        printf("%s\n", tptr);
+        printf("%.*s\n", GLB_ItemSize(FILE000_ATENTION_TXT), tptr);  // item is not NUL-terminated
         GLB_FreeItem(FILE000_ATENTION_TXT);
     }
     

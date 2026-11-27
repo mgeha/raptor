@@ -312,6 +312,7 @@ WIN_Opts(
                 {
                     while (!IMS_IsAck())
                     {
+                        I_Idle();
                     }
                     SWD_GetFieldXYL(opt_window, OPTS_VMUSIC, &x, &y, &lx, &ly);
                     new_vol = cur_mx - x;
@@ -330,6 +331,7 @@ WIN_Opts(
                 {
                     while (!IMS_IsAck())
                     {
+                        I_Idle();
                     }
                     SWD_GetFieldXYL(opt_window, OPTS_VFX, &x, &y, &lx, &ly);
                     new_vol = cur_mx - x;
@@ -421,6 +423,7 @@ WIN_Pause(
     
     while (!IMS_CheckAck())                                      
     {
+        I_Idle();
     }
     
     SWD_DestroyWindow(window);
@@ -595,6 +598,7 @@ WIN_AskExit(
             SND_Patch(FX_MON3, 127);
             while (SND_IsPatchPlaying(FX_MON2))
             {
+                I_Idle();
             }
             break;
         
@@ -602,6 +606,7 @@ WIN_AskExit(
             SND_Patch(FX_DAVE, 127);
             while (SND_IsPatchPlaying(FX_DAVE))
             {
+                I_Idle();
             }
             break;
         
@@ -609,6 +614,7 @@ WIN_AskExit(
             SND_Patch(FX_MON4, 127);
             while (SND_IsPatchPlaying(FX_MON4))
             {
+                I_Idle();
             }
             break;
         
@@ -616,6 +622,7 @@ WIN_AskExit(
             SND_Patch(FX_MON1, 127);
             while (SND_IsPatchPlaying(FX_MON1))
             {
+                I_Idle();
             }
             break;
         
@@ -623,10 +630,12 @@ WIN_AskExit(
             SND_Patch(FX_MON2, 127);
             while (SND_IsPatchPlaying(FX_MON2))
             {
+                I_Idle();
             }
             SND_Patch(FX_MON2, 127);
             while (SND_IsPatchPlaying(FX_MON2))
             {
+                I_Idle();
             }
             break;
         
@@ -634,6 +643,7 @@ WIN_AskExit(
             SND_Patch(FX_MON6, 127);
             while (SND_IsPatchPlaying(FX_MON6))
             {
+                I_Idle();
             }
             break;
         }
@@ -805,6 +815,7 @@ WIN_Register(
                 {
                     while (IMS_IsAck())
                     {
+                        I_Idle();
                     }
                     if (RAP_IsSaveFile(&tp))
                         WIN_Msg("Pilot NAME and CALLSIGN Used !");
@@ -829,6 +840,7 @@ WIN_Register(
                 {
                     while (IMS_IsAck())
                     {
+                        I_Idle();
                     }
                     cur_id++;
                     cur_id %= 4;
@@ -1104,9 +1116,7 @@ WIN_Hangar(
             else
             {
                 local_cnt = GFX_GetFrameCount();
-                while (GFX_GetFrameCount() == local_cnt)
-                {
-                }
+                GFX_WaitFrames(local_cnt, 1);
             }
             
             SWD_Dialog(&dlg);
@@ -1214,6 +1224,7 @@ keyboard_part:
                         SND_Patch(FX_DOOR, 60);
                         while (IMS_IsAck())
                         {
+                            I_Idle();
                         }
                         goto hangar_exit;
                     }
@@ -1234,6 +1245,7 @@ keyboard_part:
                         SND_Patch(FX_DOOR, 127);
                         while (IMS_IsAck())
                         {
+                            I_Idle();
                         }
                         goto hangar_exit;
                     }
@@ -1255,6 +1267,7 @@ keyboard_part:
                         SND_Patch(FX_DOOR, 200);
                         while (IMS_IsAck())
                         {
+                            I_Idle();
                         }
                         goto hangar_exit;
                     }
@@ -1274,12 +1287,14 @@ keyboard_part:
                     {
                         while (IMS_IsAck())
                         {
+                            I_Idle();
                         }
                         sprintf(temp, "Save %s - %s ?", plr.name, plr.callsign);
                         if (WIN_AskBool(temp))
                             RAP_SavePlayer();
                         while (IMS_IsAck())
                         {
+                            I_Idle();
                         }
                         break;
                     }
@@ -1928,9 +1943,7 @@ WIN_DemoDelay(
     else
     {
         local_cnt = GFX_GetFrameCount();
-        while (local_cnt == GFX_GetFrameCount())
-        {
-        }
+        GFX_WaitFrames(local_cnt, 1);
         
         d_count++;
         

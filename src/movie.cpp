@@ -111,6 +111,7 @@ MOVIE_Play(
                 {
                     if (!SND_IsPatchPlaying(back_patch))
                         SND_Patch(back_patch, 127);
+                    I_Idle();
                 }
             }
         }

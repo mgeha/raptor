@@ -265,7 +265,7 @@ KBD_Wait(
 {
     while (KBD_Key(scancode))
     {
-        I_GetEvent();
+        I_Idle();
     }
     
     lastscan = SC_NONE;

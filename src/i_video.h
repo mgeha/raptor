@@ -44,6 +44,7 @@ void I_InitGraphics(uint8_t *pal);
 void I_ShutdownGraphics(void);
 void I_FinishUpdate (void);
 void I_GetEvent(void);
+void I_Idle(void);
 void I_SetPalette(uint8_t *doompalette, int start = 0);
 void I_GetPalette(uint8_t *pal);
 void I_GetMousePos(int *x, int *y);

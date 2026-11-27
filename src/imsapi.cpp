@@ -99,6 +99,7 @@ IMS_WaitTimed(
             while (GFX_GetFrameCount() == hold)
             {
                 I_GetNeedResize(false);
+                I_Idle();
             }
             
             if (IMS_CheckAck())
@@ -116,6 +117,7 @@ end_func:
     while (IMS_IsAck())
     {
         loop--;
+        I_Idle();
     }
     
     IMS_StartAck();

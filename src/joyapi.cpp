@@ -218,7 +218,7 @@ JOY_Wait(
 {
 	while (joyinput[index][button])
 	{
-		I_GetEvent();
+		I_Idle();
 	}
 }
 

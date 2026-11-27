@@ -53,7 +53,7 @@ PTR_JoyHandler(
     if (now - lasttick < 1000 / 60)
         return;
     
-    lasttick += 1000 / 60;
+    lasttick = now;
 
     cur_mx = JOY_GetAxis(JOYSTICKX) + old_joy_x;
     cur_my = JOY_GetAxis(JOYSTICKY) + old_joy_y;
@@ -307,7 +307,7 @@ PTR_UpdateCursor(
     if (now - lasttick < 1000 / 15)
         return;
     
-    lasttick += 1000 / 15;
+    lasttick = now;
     
     if (ptr_pause)
         return;

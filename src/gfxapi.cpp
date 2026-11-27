@@ -112,6 +112,19 @@ GFX_GetFrameCount(
     return framecount;
 }
 
+/***************************************************************************
+GFX_WaitFrames () - Waits until count frames have passed since start
+ ***************************************************************************/
+void
+GFX_WaitFrames(
+    int start,             // INPUT : frame count to measure from
+    int count              // INPUT : number of 70 Hz frames to wait
+)
+{
+    while (GFX_GetFrameCount() - start < count)
+        I_Idle();
+}
+
 /*************************************************************************
    GFX_ClipLines ()
  *************************************************************************/
@@ -284,11 +297,12 @@ GFX_FadeOut(
     int now = GFX_GetFrameCount();
     loop = 0;
     
-    while (GFX_GetFrameCount() - now < steps)
+    int fc;
+    while ((fc = GFX_GetFrameCount()) - now < steps)
     {
-        if (GFX_GetFrameCount() - now != loop)
+        if (fc - now != loop)
         {
-            loop = GFX_GetFrameCount() - now;
+            loop = fc - now;
             
             for (i = 0; i < 256; i++)
             {
@@ -300,6 +314,8 @@ GFX_FadeOut(
             GFX_SetPalette(pal2, 0);
             I_FinishUpdate();
         }
+        else
+            I_Idle();
     }
     
     for (loop = 0; loop < 256; loop++)
@@ -332,11 +348,12 @@ GFX_FadeIn(
     int now = GFX_GetFrameCount();
     loop = 0;
     
-    while (GFX_GetFrameCount() - now < steps)
+    int fc;
+    while ((fc = GFX_GetFrameCount()) - now < steps)
     {
-        if (GFX_GetFrameCount() - now != loop)
+        if (fc - now != loop)
         {
-            loop = GFX_GetFrameCount() - now;
+            loop = fc - now;
             
             for (i = 0; i < 768; i++)
             {
@@ -346,6 +363,8 @@ GFX_FadeIn(
             GFX_SetPalette(pal2, 0);
             I_FinishUpdate();
         }
+        else
+            I_Idle();
     }
 
     GFX_SetPalette(palette, 0);
@@ -563,6 +582,8 @@ GFX_PutTexture(
 {
     GFX_PIC* h = (GFX_PIC*)intxt;
     int loopy, loopx;
+    int tex_w = LE_LONG(h->width);
+    int tex_h = LE_LONG(h->height);
     int maxxloop = lx + abs(x);
     int maxyloop = ly + abs(y);
     int y2 = ly + y - 1;
@@ -575,26 +596,26 @@ GFX_PutTexture(
     if (y2 >= SCREENHEIGHT)
         y2 = SCREENHEIGHT - 1;
     
-    for (loopy = y; loopy < maxyloop; loopy += LE_LONG(h->height))
+    for (loopy = y; loopy < maxyloop; loopy += tex_h)
     {
-        if (loopy <= y2 && loopy + LE_LONG(h->height) > 0)
+        if (loopy <= y2 && loopy + tex_h > 0)
         {
             if (loopy < 0)
             {
                 new_ly += loopy;
-                buf += (-loopy) * LE_LONG(h->width);
+                buf += (-loopy) * tex_w;
                 ypos = 0;
             }
             else
                 ypos = loopy;
             
-            for (loopx = x; loopx < maxxloop; loopx += LE_LONG(h->width))
+            for (loopx = x; loopx < maxxloop; loopx += tex_w)
             {
-                if (loopx <= x2 && loopx + LE_LONG(h->width) > 0)
+                if (loopx <= x2 && loopx + tex_w > 0)
                 {
                     buf = intxt + sizeof(GFX_PIC);
-                    new_lx = LE_LONG(h->width);
-                    new_ly = LE_LONG(h->height);
+                    new_lx = tex_w;
+                    new_ly = tex_h;
                     
                     if (loopx < 0)
                     {
@@ -616,7 +637,7 @@ GFX_PutTexture(
                     gfx_yp = ypos;
                     gfx_lx = new_lx;
                     gfx_ly = new_ly;
-                    gfx_imga = LE_LONG(h->width) - new_lx;
+                    gfx_imga = tex_w - new_lx;
                     
                     GFX_PutPic();
                     
@@ -1300,9 +1321,7 @@ GFX_WaitUpdate(
     
     for (loop = 0; loop < get_count; loop++)
     {
-        while (now == GFX_GetFrameCount())
-        {
-        }
+        GFX_WaitFrames(now, 1);
         now = GFX_GetFrameCount();
     }
     
@@ -1332,13 +1351,7 @@ GFX_DisplayUpdate(
 {
     static int hold;
     
-    I_GetEvent();
-    GFX_UpdateTimer();
-    
-    while (hold == framecount)
-    {
-        GFX_UpdateTimer();
-    }
+    GFX_WaitFrames(hold, 1);
     
     GFX_MarkUpdate(o_ud_x, o_ud_y, o_ud_lx, o_ud_ly);
     

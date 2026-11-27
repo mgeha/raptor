@@ -139,6 +139,10 @@ int vga_porch_flash = false;
 
 int force_software_renderer = false;
 
+// Sync presents to the display refresh to avoid tearing
+
+int vsync;
+
 // Time to wait for the screen to settle on startup before starting the
 // game (ms)
 
@@ -206,6 +210,7 @@ void VIDEO_LoadPrefs(void)
     fullscreen = INI_GetPreferenceLong("Video", "fullscreen", 0);
     aspect_ratio_correct = INI_GetPreferenceLong("Video", "aspect_ratio_correct", 1);
     txt_fullscreen = INI_GetPreferenceLong("Video", "txt_fullscreen", 0);
+    vsync = INI_GetPreferenceLong("Video", "vsync", 0);
 }
 
 static bool MouseShouldBeGrabbed()
@@ -501,6 +506,17 @@ void I_GetEvent(void)
     IPT_GetButtons();
 
     MUS_Poll();
+}
+
+//
+// I_Idle
+// Body for wait loops: keeps input, cursor and music serviced (the job the
+// DOS timer interrupts did) and yields the CPU instead of spinning.
+//
+void I_Idle(void)
+{
+    I_GetEvent();
+    SDL_Delay(1);
 }
 
 //
@@ -1276,10 +1292,11 @@ static void SetVideoMode(void)
         video_display, SDL_GetError());
     }
 
-    // Turn on vsync if we aren't in a -timedemo
-    if (/*!singletics && */mode.refresh_rate > 0)
+    // Game timing runs off the 70 Hz wall-clock frame counter, so vsync
+    // only removes tearing and does not change the game speed.
+    if (vsync && mode.refresh_rate > 0)
     {
-        // renderer_flags |= SDL_RENDERER_PRESENTVSYNC;
+        renderer_flags |= SDL_RENDERER_PRESENTVSYNC;
     }
 
     if (force_software_renderer)

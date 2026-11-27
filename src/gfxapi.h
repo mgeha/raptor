@@ -81,6 +81,7 @@ void GFX_UpdateTimer(void);
 void GFX_InitSystem(void);
 void GFX_InitVideo(char *curpal);
 int GFX_GetFrameCount(void);
+void GFX_WaitFrames(int start, int count);
 int GFX_ClipLines(char **image, int *x, int *y, int *lx, int *ly);
 void GFX_SetPalette(char *curpal, int startpal);
 void GFX_FadeOut(int red, int green, int blue, int speed);

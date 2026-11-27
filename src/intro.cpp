@@ -697,6 +697,7 @@ INTRO_EndGame(
     
     while (IMS_IsAck())
     {
+        I_Idle();
     }
     IMS_StartAck();
     
@@ -718,18 +719,21 @@ INTRO_EndGame(
     
     while (IMS_IsAck())
     {
+        I_Idle();
     }
     IMS_StartAck();
     INTRO_Base();
     
     while (IMS_IsAck())
     {
+        I_Idle();
     }
     IMS_StartAck();
     INTRO_Landing();
     
     while (IMS_IsAck())
     {
+        I_Idle();
     }
     IMS_StartAck();
     WIN_WinGame(game);
@@ -768,9 +772,7 @@ INTRO_Taiwan(
         local_cnt = GFX_GetFrameCount();
         if (IMS_IsAck())
             break;
-        while (GFX_GetFrameCount() - local_cnt < 4)
-        {
-        }
+        GFX_WaitFrames(local_cnt, 4);
         I_GetNeedResize(false);
     }
     
@@ -815,23 +817,21 @@ INTRO_Credits(
         local_cnt = GFX_GetFrameCount();
         if (IMS_IsAck())
             break;
-        while (GFX_GetFrameCount() - local_cnt < 4)
-        {
-        }
+        GFX_WaitFrames(local_cnt, 4);
         I_GetNeedResize(false);
     }
     
     if (bday_num != -1 && dig_flag)
     {
         while (SND_IsPatchPlaying(FX_THEME)) {
-            I_GetEvent();
+            I_Idle();
             I_GetNeedResize(false);
         }
     }
     else
     {
         while (SND_IsSongPlaying() && !IMS_IsAck()) {
-            I_GetEvent();
+            I_Idle();
             I_GetNeedResize(false);
         }
     }
@@ -870,9 +870,7 @@ INTRO_Credits(
         if (KBD_Key(SC_ESC))
             break;
         local_cnt = GFX_GetFrameCount();
-        while (GFX_GetFrameCount() - local_cnt < 3)
-        {
-        }
+        GFX_WaitFrames(local_cnt, 3);
         I_GetNeedResize(false);
     }
     
