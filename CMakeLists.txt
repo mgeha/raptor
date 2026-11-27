@@ -16,6 +16,15 @@ endif()
 
 option(BUILD_WITH_SETUP "Build project with setup" ON)
 
+option(RAPTOR_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
+if(RAPTOR_SANITIZE)
+    # Not checked: the packed sprite data is read unaligned, and the OPL3
+    # emulation shifts negative values.
+    add_compile_options(-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment,shift-base)
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=address,undefined")
+    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -fsanitize=address,undefined")
+endif()
+
 if(ANDROID)
     include(FetchContent)
     FetchContent_Declare(
@@ -181,4 +190,29 @@ else()
         SDL2::SDL2main
         SDL2::SDL2
         )
+endif()
+
+# Standalone regression tests use synthetic data and SDL's dummy audio device.
+include(CTest)
+if(BUILD_TESTING AND NOT ANDROID)
+    add_executable(render_test tests/render_test.cpp
+        src/gfxapi.cpp src/gfxapi_a.cpp src/video_layers.cpp src/gfx_record.cpp
+        src/flame.cpp tests/sprite_renderer.cpp)
+    add_executable(music_test tests/music_test.cpp src/musapi.cpp)
+    foreach(test_target render_test music_test)
+        target_include_directories(${test_target} PRIVATE src)
+        target_compile_definitions(${test_target} PRIVATE SDL_MAIN_HANDLED)
+        target_link_libraries(${test_target} SDL2::SDL2)
+        if(WIN32)
+            add_custom_command(TARGET ${test_target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:${test_target}>)
+        endif()
+        add_test(NAME ${test_target} COMMAND ${test_target})
+        set_tests_properties(${test_target} PROPERTIES TIMEOUT 20
+            ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy;UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
+    endforeach()
+    add_test(NAME gpu_render_test COMMAND render_test --gpu)
+    set_tests_properties(gpu_render_test PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77
+        ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
 endif()
