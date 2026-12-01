@@ -12,6 +12,8 @@ This is a fork of [skynettx/raptor](https://github.com/skynettx/raptor). It chan
 - **Steadier system MIDI.** Windows Multimedia, ALSA and CoreMIDI music is sequenced on its own thread.
 - **Two new store weapons:** MINI-GUN MK II and LASER TURRET MK II. The original weapons keep their balance,
   and existing pilot saves still load. A pilot who owns a MK II weapon should not be loaded in upstream builds.
+- **Fix: shots no longer vanish.** With 70 player shots in flight, all of them disappeared at once, mega bombs
+  on their way included. It came from the original code and happened often with the MINI-GUN MK II.
 - Regression tests, a sanitizer build and CI for Linux, Windows and macOS.
 
 There are no release builds of this fork yet; build it from source as described under [Build](#build).

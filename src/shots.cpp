@@ -51,16 +51,14 @@ SHOTS_Clear(
     
     memset(shots, 0, sizeof(shots));
 
-    for (loop = 0; loop < MAX_SHOTS; loop++)
-    {
-        if (loop == 69) // FIXME
-        {
-            shots[loop].next = &first_shots;
-            continue;
-        }
-        
+    // The free list ends with NULL, so SHOTS_Get returns NULL when every
+    // shot is in use. It used to end with &first_shots: the list head was
+    // then handed out as a shot and every shot in flight vanished ( mini
+    // gun bullets, a mega bomb on its way )
+    for (loop = 0; loop < MAX_SHOTS - 1; loop++)
         shots[loop].next = &shots[loop + 1];
-    }
+
+    shots[MAX_SHOTS - 1].next = NULL;
 }
 
 /*-------------------------------------------------------------------------*

@@ -3,7 +3,10 @@
 #include "rap.h"
 #include "gfxapi.h"
 
-#define MAX_SHOTS 70
+// Player shots in flight at once. The original 70 is too few for the
+// MINI-GUN MK II ( two shots a tick ) with the forward guns, plasma and
+// micro missiles: then new shots aren't fired.
+#define MAX_SHOTS 200
 
 typedef enum
 {
